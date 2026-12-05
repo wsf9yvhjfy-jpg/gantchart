@@ -1,0 +1,3111 @@
+<!DOCTYPE html>
+<!--
+  ガントチャート  v1.2.0
+  更新履歴
+    1.0.0  タスク、バーのドラッグ／リサイズ、JSON の保存・読み込み
+    1.1.0  工程グループ、タスクごとのメモ、PNG／CSV 書き出し、複数ページ印刷、自動バックアップ
+    1.2.0  マイルストーン、バージョン表示
+    1.3.0  マイルストーンの繰り返し、工程の色、日本の祝日、行のドラッグ＆ドロップ並べ替え
+    1.4.0  元に戻す／やり直す、色つき Excel(.xlsx) 書き出し
+    1.5.0  タッチ操作対応（iPad）、工程の選択と編集、Delete / Back で選択項目を削除
+    1.6.0  ロック機能（タスク・工程・全体）
+    1.6.1  「保存・書き出し」メニューがツールバーに切り取られて表示されない不具合を修正
+    1.7.0  過ぎた日付のグレーアウト、起動時に全体表示、選択中のタスクを中心にズーム、ホイールで拡大縮小
+    1.7.1  グレーを濃く、横ホイールでの横移動、左列の幅を可変に、端のタスクも中央に寄せられるよう余白を確保
+    1.8.0  工程の中のサブ工程、スタック表示の切り替え、ゴール（残り日数・土日・祝日の内訳）
+    1.9.0  保存先を選べる保存ダイアログ（使えない環境では従来のダウンロードに自動で戻る）、
+           一度選んだファイルへの上書き保存
+    2.0.0  PWA 版。GitHub Pages に置いてアプリとしてインストールできる。
+           オフライン動作、更新の通知、プロジェクトファイルの関連付け
+-->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gantchart</title>
+<meta name="description" content="制作進行表のためのガントチャート。工程・マイルストーン・ゴールまでの残り日数を管理します。">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#F8F8F5">
+<link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Gantchart">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{
+  --paper:#F8F8F5;
+  --paper-2:#FFFFFF;
+  --rule:#E2E0D8;
+  --rule-strong:#BFBCB2;
+  --ink:#2B2A27;
+  --ink-soft:#77736B;
+  --blue:#3D6FA8;
+  --blue-pale:#E6EEF6;
+  --red:#C2554E;
+  --weekend:rgba(61,111,168,.055);
+  --group-bg:#EFEEE8;
+  --row-h:32px;
+  --hdr-h:52px;
+  --left-w:268px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{height:100%}
+body{
+  margin:0;
+  font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic Medium","Noto Sans JP",system-ui,sans-serif;
+  font-size:13px;color:var(--ink);background:var(--paper);overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+input,button,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* ---------- toolbar ---------- */
+#toolbar{
+  flex:0 0 auto;display:flex;align-items:center;gap:7px;
+  height:46px;padding:0 12px;background:var(--paper);
+  border-bottom:1px solid var(--rule-strong);
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+}
+#toolbar::-webkit-scrollbar{display:none}
+#toolbar > *{flex:0 0 auto}
+#projName{flex:0 1 auto}
+#fileLbl{flex:0 1 auto;max-width:190px;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;color:var(--ink-soft)}
+#toolbar .spacer{flex:1 1 auto;min-width:6px}
+.zoom span{white-space:nowrap}
+#projName{
+  border:none;background:transparent;font-size:15px;font-weight:600;
+  padding:4px 6px;border-radius:3px;width:190px;min-width:80px;
+}
+#projName:hover{background:var(--paper-2)}
+#projName:focus{background:var(--paper-2);outline:1px solid var(--rule-strong)}
+#dirty{width:7px;height:7px;border-radius:50%;background:var(--red);flex:0 0 auto;visibility:hidden;margin-left:-3px}
+#dirty.on{visibility:visible}
+.tb-sep{width:1px;height:22px;background:var(--rule-strong);margin:0 3px}
+.btn{border:1px solid var(--rule-strong);background:var(--paper-2);padding:5px 10px;border-radius:3px;line-height:1.3;white-space:nowrap}
+.btn:hover{background:var(--blue-pale);border-color:var(--blue)}
+.btn:active{background:#d7e4f0}
+.btn.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.on:hover{background:#34618f}
+.btn.ico{padding:4px 8px;font-size:14px;line-height:1.1;min-width:30px}
+.btn:disabled{opacity:.38;cursor:default;background:var(--paper-2);border-color:var(--rule)}
+.zoom{display:flex;align-items:center;gap:6px;color:var(--ink-soft)}
+.zoom input[type=range]{width:100px;accent-color:var(--blue)}
+.spacer{flex:1}
+.hint{color:var(--ink-soft);font-size:11.5px;white-space:nowrap}
+#warn{color:var(--red);font-size:11.5px;white-space:nowrap}
+
+/* ---------- menu ---------- */
+.menuwrap{position:relative}
+#menu{
+  position:fixed;z-index:50;min-width:236px;
+  background:var(--paper-2);border:1px solid var(--rule-strong);border-radius:4px;
+  box-shadow:0 6px 20px rgba(0,0,0,.13);padding:5px;display:none;
+}
+#menu.on{display:block}
+#menu button{
+  display:flex;justify-content:space-between;gap:18px;align-items:center;width:100%;
+  background:none;border:none;text-align:left;padding:7px 9px;border-radius:3px;
+}
+#menu button:hover{background:var(--blue-pale)}
+#menu button .k{color:var(--ink-soft);font-size:11px}
+#menu hr{border:none;border-top:1px solid var(--rule);margin:5px 2px}
+#menu .ver{padding:4px 9px 2px;color:var(--ink-soft);font-size:11px}
+
+/* ---------- chart ---------- */
+#scroller{flex:1 1 auto;overflow:auto;position:relative;background:var(--paper);
+  touch-action:manipulation;-webkit-overflow-scrolling:touch}
+#grid{position:relative;min-width:100%}
+
+.hdr{display:flex;position:sticky;top:0;z-index:5;height:var(--hdr-h)}
+.corner{
+  position:sticky;left:0;z-index:6;flex:0 0 var(--left-w);width:var(--left-w);
+  background:var(--paper);border-right:1px solid var(--rule-strong);
+  border-bottom:1px solid var(--rule-strong);
+  display:flex;align-items:flex-end;padding:0 8px 6px 12px;color:var(--ink-soft);font-size:11.5px;
+}
+.corner .c-name{flex:1}
+.corner .c-who{flex:0 0 72px}
+.hdr-track{position:relative;flex:0 0 auto;background:var(--paper);border-bottom:1px solid var(--rule-strong)}
+.mon{position:absolute;top:0;height:24px;line-height:24px;padding-left:6px;font-size:11.5px;
+  color:var(--ink-soft);border-left:1px solid var(--rule-strong);white-space:nowrap;overflow:hidden}
+.day{position:absolute;top:24px;height:27px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;font-size:10.5px;color:var(--ink-soft);line-height:1.15;
+  font-variant-numeric:tabular-nums;overflow:hidden}
+.day.we{color:#9a94a8}
+.day.sun{color:var(--red)}
+.day.today{color:var(--red);font-weight:700}
+.day .wd{font-size:9px;opacity:.8}
+
+#rows{position:relative}
+#bg{position:absolute;top:0;bottom:0;z-index:0;pointer-events:none}
+#bg .we{position:absolute;top:0;bottom:0;background:var(--weekend)}
+#bg .we.hol{background:rgba(194,85,78,.07)}
+#bg .wk{position:absolute;top:0;bottom:0;width:1px;background:var(--rule-strong)}
+#bg .past{position:absolute;top:0;bottom:0;left:0;background:rgba(72,68,62,.14)}
+#bg .today{position:absolute;top:0;bottom:0;width:1px;background:var(--red);opacity:.7}
+.day.past{opacity:.38}
+
+.row{display:flex;position:relative;z-index:1;height:var(--row-h);border-bottom:1px solid var(--rule)}
+.row:hover .cell{background:#fdfdfb}
+.cell{position:sticky;left:0;z-index:3;flex:0 0 var(--left-w);width:var(--left-w);
+  background:var(--paper);border-right:1px solid var(--rule-strong);
+  display:flex;align-items:center;padding-left:8px}
+.cell input{border:none;background:transparent;padding:3px 4px;border-radius:2px;min-width:0}
+.cell input:hover{background:var(--paper-2);box-shadow:inset 0 0 0 1px var(--rule)}
+.cell input:focus{background:var(--paper-2);box-shadow:inset 0 0 0 1px var(--blue)}
+.cell .i-name{flex:1 1 auto}
+.cell .i-who{flex:0 0 72px;font-size:11.5px;color:var(--ink-soft)}
+.row.sel .cell{background:var(--blue-pale)}
+.rowgrip{flex:0 0 16px;width:16px;align-self:stretch;display:flex;align-items:center;
+  justify-content:center;color:var(--rule-strong);font-size:10px;letter-spacing:-2px;
+  cursor:grab;user-select:none;visibility:hidden;touch-action:none;-webkit-touch-callout:none}
+.rowgrip.hold{flex:0 0 16px;width:16px;visibility:hidden}
+.row:hover .rowgrip{visibility:visible}
+.rowgrip:hover{color:var(--ink-soft)}
+.rowgrip:active{cursor:grabbing}
+.row.dragging{opacity:.35}
+#dropline{position:absolute;left:0;right:0;height:2px;background:var(--blue);z-index:9;
+  pointer-events:none;display:none;border-radius:1px}
+#dropline::before{content:"";position:absolute;left:1px;top:-3px;width:8px;height:8px;
+  border-radius:50%;background:var(--blue)}
+.cell .chip{width:3px;height:16px;border-radius:1px;flex:0 0 3px;margin-right:7px;margin-left:18px}
+.cell .chip.dia{width:9px;height:9px;flex:0 0 9px;transform:rotate(45deg);border-radius:1px;
+  margin-left:15px;margin-right:8px}
+.cell .chip.flag{width:10px;height:12px;flex:0 0 10px;background:none !important;border:0 !important;
+  margin-left:15px;margin-right:7px;position:relative}
+.cell .chip.flag::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1.6px;
+  background:currentColor;border-radius:1px}
+.cell .chip.flag::after{content:"";position:absolute;left:1.6px;top:0;width:8px;height:6px;
+  border:1.4px solid currentColor}
+.cell .chip.flag.done::after{background:currentColor}
+.cell .memo-dot{flex:0 0 auto;color:var(--ink-soft);font-size:10px;margin-right:4px}
+.lockmark{flex:0 0 9px;width:9px;height:8px;margin-right:6px;position:relative;top:2px;
+  border:1.4px solid var(--ink-soft);border-radius:1.5px;box-sizing:border-box}
+.lockmark::before{content:"";position:absolute;left:1.3px;top:-4.6px;width:4.4px;height:4.6px;
+  border:1.4px solid var(--ink-soft);border-bottom:0;border-radius:2.6px 2.6px 0 0;box-sizing:border-box}
+.bar.locked,.ms.locked{cursor:default}
+.bar.locked{border-style:dashed;border-color:rgba(0,0,0,.45)}
+
+/* group row */
+.row.grp{background:var(--group-bg);border-bottom:1px solid var(--rule-strong)}
+.row.grp.sub{background:#F4F3EE}
+.row.grp.sub .cell{background:#F4F3EE}
+.row.grp.sub:hover .cell{background:#F4F3EE}
+.row.grp.sub .g-name{font-weight:500}
+.row.grp .cell{background:var(--group-bg);padding-left:4px}
+.row.grp:hover .cell{background:var(--group-bg)}
+.caret{border:none;background:none;width:22px;height:22px;flex:0 0 22px;color:var(--ink-soft);
+  font-size:10px;line-height:1;border-radius:3px;padding:0}
+.caret:hover{background:rgba(0,0,0,.06);color:var(--ink)}
+.g-name{flex:1 1 auto;font-weight:600}
+.g-count{flex:0 0 auto;color:var(--ink-soft);font-size:11px;padding:0 6px}
+.g-tools{flex:0 0 auto;display:flex;gap:1px;visibility:hidden;padding-right:4px}
+.row.grp:hover .g-tools{visibility:visible}
+.g-tools button{border:none;background:none;width:20px;height:20px;border-radius:3px;
+  color:var(--ink-soft);font-size:11px;line-height:1;padding:0}
+.g-tools button:hover{background:rgba(0,0,0,.08);color:var(--ink)}
+.g-tools button.x:hover{color:var(--red)}
+
+.track{position:relative;flex:0 0 auto;height:100%}
+
+.bar{position:absolute;top:5px;height:20px;border-radius:2px;border:1px solid rgba(0,0,0,.3);
+  cursor:grab;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.05);
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.bar.sel{outline:2px solid var(--blue);outline-offset:1px}
+.bar .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(0,0,0,.2)}
+.bar .lb{position:relative;padding:0 6px;line-height:19px;font-size:11px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.bar .mk{position:absolute;top:0;right:0;width:0;height:0;border-style:solid;border-width:0 8px 8px 0}
+.grip{position:absolute;top:0;bottom:0;width:7px;cursor:col-resize;z-index:2;touch-action:none}
+.grip.l{left:0}
+.grip.r{right:0}
+.outlb{position:absolute;top:5px;height:20px;line-height:20px;font-size:11px;color:var(--ink-soft);
+  white-space:nowrap;pointer-events:none}
+
+.ms{position:absolute;top:2px;width:28px;height:28px;display:flex;align-items:center;
+  justify-content:center;cursor:grab;border-radius:3px;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.ms.sel .msd{box-shadow:0 0 0 2.5px var(--blue)}
+.msd{width:13px;height:13px;transform:rotate(45deg);border:1.5px solid;border-radius:1px}
+.gflag{position:relative;width:15px;height:17px}
+.gflag::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;
+  background:currentColor;border-radius:1px}
+.gflag::after{content:"";position:absolute;left:2px;top:1px;width:11px;height:8px;
+  background:currentColor}
+.gflag.open::after{background:transparent;border:1.6px solid currentColor}
+.ms.sel .gflag{filter:drop-shadow(0 0 2px var(--blue)) drop-shadow(0 0 2px var(--blue))}
+.mslb .cd{color:var(--red);font-weight:600;margin-left:6px}
+.mslb .cd.done{color:var(--ink-soft)}
+.mslb{position:absolute;top:5px;height:20px;line-height:20px;font-size:11px;color:var(--ink);
+  font-weight:600;white-space:nowrap;pointer-events:none}
+
+.gbar{position:absolute;top:12px;height:8px;background:var(--gc,#5C5852);border-radius:1px;overflow:visible}
+.gbar .gfill{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.42)}
+.gbar::before,.gbar::after{content:"";position:absolute;top:100%;border-style:solid;
+  border-width:5px 4px 0;border-color:var(--gc,#5C5852) transparent transparent}
+.gbar::before{left:0}
+.gbar::after{right:0}
+.glb{position:absolute;top:11px;height:12px;line-height:12px;font-size:10.5px;color:var(--ink-soft);
+  white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums}
+
+#colresize{position:fixed;width:11px;z-index:8;cursor:col-resize;display:none}
+#colresize::after{content:"";position:absolute;left:5px;top:0;bottom:0;width:1px;background:transparent}
+#colresize:hover::after,#colresize.on::after{background:var(--blue);width:2px;left:4px}
+#empty{position:absolute;left:calc(var(--left-w) + 28px);top:26px;z-index:2;color:var(--ink-soft);
+  font-size:13px;line-height:1.9}
+
+#tip{position:fixed;z-index:60;background:var(--ink);color:#fff;padding:4px 8px;border-radius:3px;
+  font-size:11.5px;font-variant-numeric:tabular-nums;pointer-events:none;display:none;white-space:nowrap}
+
+#toast{position:fixed;right:16px;bottom:16px;z-index:70;background:var(--ink);color:#fff;
+  padding:9px 14px;border-radius:4px;font-size:12.5px;opacity:0;pointer-events:none;
+  transition:opacity .2s ease}
+#toast.on{opacity:.94}
+
+/* ---------- inspector ---------- */
+#insp{flex:0 0 auto;display:none;flex-direction:column;gap:8px;padding:10px 14px;
+  background:var(--paper-2);border-top:1px solid var(--rule-strong);
+  max-height:44vh;overflow-y:auto}
+#ginsp{flex:0 0 auto;display:none;align-items:center;gap:13px;flex-wrap:wrap;padding:10px 14px;
+  background:var(--paper-2);border-top:1px solid var(--rule-strong)}
+#ginsp.on{display:flex}
+.row.grp.gsel .cell,.row.grp.gsel{outline:2px solid var(--blue);outline-offset:-2px}
+#msDatesTxt{color:var(--ink-soft);font-size:11.5px;font-variant-numeric:tabular-nums}
+#insp.on{display:flex}
+.ins-row{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
+.fld{display:flex;align-items:center;gap:6px}
+.fld > span{color:var(--ink-soft);font-size:11.5px;white-space:nowrap}
+.fld input[type=number]{border:1px solid var(--rule-strong);background:var(--paper-2);
+  padding:4px 6px;border-radius:3px;width:58px}
+.fld input[type=text],.fld input[type=date],.fld select{
+  border:1px solid var(--rule-strong);background:var(--paper-2);padding:4px 6px;border-radius:3px}
+.fld input[type=text]{width:132px}
+.fld input[type=range]{width:88px;accent-color:var(--blue)}
+#pgVal{width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.chk{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink-soft);
+  cursor:pointer;white-space:nowrap}
+.chk input{accent-color:var(--blue);margin:0}
+.sw{display:flex;gap:4px}
+.sw button{width:19px;height:19px;border-radius:2px;border:1px solid rgba(0,0,0,.28);padding:0}
+.sw button.on{outline:2px solid var(--blue);outline-offset:1px}
+.acts{display:flex;gap:6px;flex:0 0 auto;margin-left:auto}
+.mini{border:1px solid var(--rule-strong);background:var(--paper-2);padding:3px 8px;border-radius:3px;line-height:1.3}
+.mini:hover{background:var(--blue-pale)}
+#iMemo{flex:1 1 auto;border:1px solid var(--rule-strong);border-radius:3px;padding:5px 7px;
+  min-height:40px;max-height:150px;resize:vertical;line-height:1.6;background:var(--paper-2)}
+.ins-row.memo > span{align-self:flex-start;padding-top:6px}
+
+#gpop{position:fixed;z-index:65;background:var(--paper-2);border:1px solid var(--rule-strong);
+  border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.13);padding:9px;display:flex;
+  flex-direction:column;gap:8px}
+#gpop .sw button{width:22px;height:22px}
+
+#updBar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:90;
+  display:none;align-items:center;gap:12px;background:var(--ink);color:#fff;
+  padding:10px 12px 10px 16px;border-radius:5px;font-size:12.5px;
+  box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#updBar.on{display:flex}
+#updBar button{border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;
+  padding:5px 11px;border-radius:3px;font-size:12px}
+#updBar button:hover{background:rgba(255,255,255,.15)}
+#updBar .later{border-color:transparent;opacity:.65}
+
+#drop{position:fixed;inset:0;z-index:80;display:none;background:rgba(248,248,245,.92);
+  align-items:center;justify-content:center;font-size:16px;color:var(--blue);border:3px dashed var(--blue)}
+#drop.on{display:flex}
+
+/* ---------- print ---------- */
+#printArea{display:none}
+@media print{
+  html,body{height:auto;overflow:visible;background:#fff}
+  #app,#tip,#drop,#toast,#menu{display:none !important}
+  #printArea{display:block}
+  #printArea .pg{break-after:page;page-break-after:always}
+  #printArea .pg:last-child{break-after:auto;page-break-after:auto}
+  #printArea img{display:block;margin:0 auto;max-width:100%;max-height:184mm;width:auto;height:auto}
+  @page{size:A4 landscape;margin:8mm}
+}
+/* 指で操作する端末: 当たり判定を広げ、ホバーでしか出ない操作子を常に見せる */
+@media (pointer: coarse){
+  :root{--row-h:42px}
+  .bar{top:9px;height:24px}
+  .bar .lb{line-height:23px}
+  .grip{width:14px}
+  .ms{top:7px}
+  .msd{width:16px;height:16px}
+  .mslb,.outlb{top:9px;height:24px;line-height:24px;font-size:12px}
+  .gbar{top:17px}
+  .glb{top:16px}
+  .rowgrip{flex:0 0 26px;width:26px;font-size:12px;visibility:visible}
+  .g-tools{display:none}          /* 工程行をタップすると下にパネルが出るので不要 */
+  .caret{width:28px;height:28px;flex:0 0 28px;font-size:11px}
+  .cell .chip{margin-left:10px}
+  .cell .chip.dia{margin-left:7px}
+  .btn{padding:8px 12px}
+  .btn.ico{padding:7px 11px}
+  .mini{padding:6px 11px}
+  .sw button{width:26px;height:26px}
+  #menu button{padding:11px 10px}
+  .fld input[type=text],.fld input[type=date],.fld select,.fld input[type=number]{padding:7px 8px}
+}
+@media (max-width:1150px){ #stat{display:none} }
+
+@media (prefers-reduced-motion:no-preference){
+  .btn,.mini{transition:background .12s ease,border-color .12s ease}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="toolbar">
+    <input id="projName" value="新規プロジェクト" aria-label="プロジェクト名">
+    <div id="dirty" title="ファイルに保存していない変更があります"></div>
+    <span id="fileLbl" class="hint"></span>
+    <div class="tb-sep"></div>
+    <button class="btn ico" id="bUndo" title="元に戻す（⌘Z）">↩</button>
+    <button class="btn ico" id="bRedo" title="やり直す（⇧⌘Z）">↪</button>
+    <div class="tb-sep"></div>
+    <button class="btn" id="bAdd">タスク追加</button>
+    <button class="btn" id="bAddM">マイルストーン追加</button>
+    <button class="btn" id="bAddG">工程追加</button>
+    <button class="btn" id="bFold">折りたたむ</button>
+    <button class="btn" id="bToday">今日</button>
+    <button class="btn" id="bFit" title="全体が収まる表示幅にします">全体</button>
+    <button class="btn" id="bLockAll" title="すべての日程・並び・削除を保護します">全体ロック</button>
+    <div class="tb-sep"></div>
+    <div class="zoom"><span>表示幅</span><input type="range" id="zoom" min="8" max="56" step="1" value="26" aria-label="1日あたりの幅"></div>
+    <div class="spacer"></div>
+    <span class="hint" id="stat"></span>
+    <span id="warn"></span>
+    <div class="tb-sep"></div>
+    <button class="btn" id="bOpen">開く</button>
+    <div class="menuwrap">
+      <button class="btn" id="bMenu">保存・書き出し ▾</button>
+      <div id="menu">
+        <button data-a="undo">元に戻す<span class="k">⌘Z</span></button>
+        <button data-a="redo">やり直す<span class="k">⇧⌘Z</span></button>
+        <hr>
+        <button data-a="save">プロジェクトを保存<span class="k">⌘S</span></button>
+        <button data-a="saveas">保存先を選んで保存…</button>
+        <hr>
+        <button data-a="png">PNG画像で書き出す</button>
+        <button data-a="xlsx">Excelで書き出す（色つき）</button>
+        <button data-a="csv">CSVで書き出す（色なし）</button>
+        <button data-a="print">印刷 / PDFで出力<span class="k">⌘P</span></button>
+        <hr>
+        <button data-a="new">新規プロジェクト</button>
+        <button data-a="sample">サンプルを読み込む</button>
+        <hr>
+        <div class="ver" id="verLine"></div>
+      </div>
+    </div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+
+  <div id="scroller">
+    <div id="grid">
+      <div class="hdr">
+        <div class="corner"><div class="c-name">工程 / タスク</div><div class="c-who">担当</div></div>
+        <div class="hdr-track" id="hdrTrack"></div>
+      </div>
+      <div id="rows">
+        <div id="bg"></div>
+        <div id="rowsInner"></div>
+        <div id="dropline"></div>
+        <div id="empty" hidden>
+          タスクがありません。<br>
+          「タスクを追加」を押すか、タイムラインをダブルクリックしてください。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="insp">
+    <div class="ins-row">
+      <div class="fld"><span>名前</span><input type="text" id="iName"></div>
+      <div class="fld"><span>工程</span><select id="iGroup"></select></div>
+      <div class="fld"><span>担当</span><input type="text" id="iWho" style="width:104px"></div>
+      <div class="fld"><label class="chk" title="期間を持たない節目として表示します"><input type="checkbox" id="iMs">マイルストーン</label></div>
+      <div class="fld" id="fGoal" hidden><label class="chk" title="締切として扱い、残り日数を表示します"><input type="checkbox" id="iGoal">ゴール</label></div>
+      <div class="fld"><span>開始</span><input type="date" id="iStart"></div>
+      <div class="fld" id="fRep" hidden><span>繰り返し</span><select id="iRep">
+        <option value="none">なし</option>
+        <option value="day">毎日</option>
+        <option value="week">毎週</option>
+        <option value="2week">隔週</option>
+        <option value="month">毎月</option>
+      </select></div>
+      <div class="fld" id="fCount" hidden><span>回数</span><input type="number" id="iCount" min="1" max="60" step="1"></div>
+      <div class="fld" id="fDoneN" hidden><span>済んだ回数</span><input type="number" id="iDoneN" min="0" step="1"></div>
+      <div class="fld" id="fEnd"><span>終了</span><input type="date" id="iEnd"></div>
+      <div class="fld" id="fPg"><span>進捗</span><input type="range" id="iPg" min="0" max="100" step="5"><span id="pgVal">0%</span></div>
+      <div class="fld" id="fDone" hidden><label class="chk"><input type="checkbox" id="iDone">達成済み</label></div>
+      <div class="fld"><span>色</span><div class="sw" id="iSw"></div></div>
+      <div class="fld"><label class="chk" title="日程・並び替え・削除を保護します"><input type="checkbox" id="iLock">ロック</label></div>
+      <div class="spacer"></div>
+      <div class="acts">
+        <button class="mini" id="bUp">上へ</button>
+        <button class="mini" id="bDown">下へ</button>
+        <button class="mini" id="bDup">複製</button>
+        <button class="mini" id="bDel" style="color:var(--red)">削除</button>
+      </div>
+    </div>
+    <div class="ins-row" id="rowGoal" hidden>
+      <span style="color:var(--ink-soft);font-size:11.5px">ゴールまで</span>
+      <span id="goalTxt" style="font-variant-numeric:tabular-nums"></span>
+    </div>
+    <div class="ins-row" id="rowDates" hidden>
+      <span style="color:var(--ink-soft);font-size:11.5px">日程</span>
+      <span id="msDatesTxt"></span>
+    </div>
+    <div class="ins-row memo">
+      <span style="color:var(--ink-soft);font-size:11.5px">メモ</span>
+      <textarea id="iMemo" placeholder="尺、カット数、素材の受け渡し、注意点など"></textarea>
+    </div>
+  </div>
+
+  <div id="ginsp">
+    <div class="fld"><span>工程名</span><input type="text" id="gName" style="width:190px"></div>
+    <div class="fld"><span>色</span><div class="sw" id="gSw"></div><button class="mini" id="gNone">なし</button></div>
+    <div class="fld"><label class="chk" title="配下のタスクを1行にまとめて表示します"><input type="checkbox" id="gStack">スタック</label></div>
+    <div class="fld"><label class="chk" title="この工程と中のタスクをまとめて保護します"><input type="checkbox" id="gLock">ロック</label></div>
+    <div class="spacer"></div>
+    <div class="acts">
+      <button class="mini" id="gSub">サブ工程を追加</button>
+      <button class="mini" id="gUp">上へ</button>
+      <button class="mini" id="gDown">下へ</button>
+      <button class="mini" id="gDel" style="color:var(--red)">削除</button>
+    </div>
+  </div>
+</div>
+
+<div id="colresize" title="ドラッグでサイドバーの幅を変えられます"></div>
+<div id="updBar">
+  <span>新しいバージョンがあります</span>
+  <button id="updNow">更新する</button>
+  <button id="updLater" class="later">あとで</button>
+</div>
+<div id="tip"></div>
+<div id="toast"></div>
+<div id="gpop" hidden>
+  <div class="sw" id="gpopSw"></div>
+  <button class="mini" id="gpopNone">色をなくす</button>
+</div>
+<div id="drop">ここにドロップしてプロジェクトを開く</div>
+<div id="printArea"></div>
+
+<script>
+"use strict";
+
+/* ======================= 日付ユーティリティ ======================= */
+const APP_VERSION = "2.0.0";
+const DAY = 86400000;
+const WD = ["日","月","火","水","木","金","土"];
+const ROW_H = 32, HDR_H = 52;
+let LEFT_W = 268;                       // 左のサイドバーの幅（ドラッグで変えられる）
+const LEFT_MIN = 150, LEFT_MAX = 620;
+
+function parseD(s){
+  const m = String(s).match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(!m) return todayMs();
+  return Date.UTC(+m[1], +m[2]-1, +m[3]);
+}
+function fmtD(ms){
+  const d = new Date(ms);
+  return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+String(d.getUTCDate()).padStart(2,"0");
+}
+const addD = (ms,n) => ms + n*DAY;
+const diffD = (a,b) => Math.round((b-a)/DAY);
+function todayMs(){ const n = new Date(); return Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()); }
+const dow = ms => new Date(ms).getUTCDay();
+
+/* ============ 日本の祝日（1980–2099 の計算式。特例の休日は含みません） ============ */
+const holidayCache = new Map();
+function holidaysOf(year){
+  if(holidayCache.has(year)) return holidayCache.get(year);
+  const H = new Map();
+  const set = (m, d, name) => H.set(fmtD(Date.UTC(year, m-1, d)), name);
+  const nthMonday = (m, n) => {
+    const first = new Date(Date.UTC(year, m-1, 1)).getUTCDay();
+    return 1 + ((8 - first) % 7) + (n-1)*7;
+  };
+  set(1, 1, "元日");
+  set(1, nthMonday(1,2), "成人の日");
+  set(2, 11, "建国記念の日");
+  set(2, 23, "天皇誕生日");
+  set(3, Math.floor(20.8431 + 0.242194*(year-1980) - Math.floor((year-1980)/4)), "春分の日");
+  set(4, 29, "昭和の日");
+  set(5, 3, "憲法記念日");
+  set(5, 4, "みどりの日");
+  set(5, 5, "こどもの日");
+  set(7, nthMonday(7,3), "海の日");
+  set(8, 11, "山の日");
+  set(9, nthMonday(9,3), "敬老の日");
+  set(9, Math.floor(23.2488 + 0.242194*(year-1980) - Math.floor((year-1980)/4)), "秋分の日");
+  set(10, nthMonday(10,2), "スポーツの日");
+  set(11, 3, "文化の日");
+  set(11, 23, "勤労感謝の日");
+
+  /* 国民の休日: 祝日に挟まれた平日 */
+  for(const k of [...H.keys()]){
+    const a = addD(parseD(k), 1), b = addD(parseD(k), 2);
+    if(!H.has(fmtD(a)) && H.has(fmtD(b)) && dow(a) !== 0 && dow(a) !== 6) H.set(fmtD(a), "国民の休日");
+  }
+  /* 振替休日: 日曜と重なったら次の平日へ */
+  for(const k of [...H.keys()].sort()){
+    if(dow(parseD(k)) !== 0) continue;
+    let n = addD(parseD(k), 1);
+    while(H.has(fmtD(n))) n = addD(n, 1);
+    H.set(fmtD(n), "振替休日");
+  }
+  holidayCache.set(year, H);
+  return H;
+}
+function holidayName(ms){
+  return holidaysOf(new Date(ms).getUTCFullYear()).get(fmtD(ms)) || null;
+}
+function isOff(ms){          // 土日・祝日
+  const w = dow(ms);
+  return w === 0 || w === 6 || !!holidayName(ms);
+}
+
+/* ======================= 色の補助 ======================= */
+function mixHex(a, b, t){
+  const pick = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+  const A = pick(a), B = pick(b);
+  return "#" + [0,1,2].map(i =>
+    Math.round(A[i]*t + B[i]*(1-t)).toString(16).padStart(2,"0")).join("");
+}
+
+/* ======================= 状態 ======================= */
+const PALETTE = ["#3D6FA8","#5E93C4","#5F9B85","#C9A14A","#C2554E","#8E7FB0","#C08AA6","#8A8F94"];
+
+const state = {
+  name: "新規プロジェクト",
+  groups: [],
+  tasks: [],
+  unCollapsed: false,
+  dayW: 26,
+  selId: null,
+  selGid: null,
+  lockAll: false,
+  dirty: false
+};
+
+let range   = {start: todayMs(), end: addD(todayMs(), 41)};   // 画面に描く範囲（余白込み）
+let content = {start: todayMs(), end: addD(todayMs(), 41)};   // 実際に中身がある範囲
+let uid = 1;
+const nid = p => (p||"t") + (uid++) + Math.random().toString(36).slice(2,6);
+
+const $ = id => document.getElementById(id);
+const scroller = $("scroller"), grid = $("grid"), hdrTrack = $("hdrTrack"),
+      bgEl = $("bg"), rowsInner = $("rowsInner"), emptyEl = $("empty");
+
+/* ======================= サンプル ======================= */
+function sample(){
+  const base = addD(todayMs(), -10);
+  const defs = [
+    ["企画・準備", [
+      ["企画・シナリオ","演出",0,7,100,"決定稿。尺 3分20秒"],
+      ["絵コンテ","演出",6,20,85,""],
+      ["絵コンテ上がり","",20,20,100,"",true],
+      ["キャラクター設定","作監",13,24,60,""]
+    ]],
+    ["美術", [
+      ["美術ボード","美術",19,30,40,""],
+      ["背景","美術",40,72,0,"全 48 カット"]
+    ]],
+    ["作画", [
+      ["レイアウト","作監",22,44,20,""],
+      ["原画","",38,68,0,""],
+      ["全原上がり","",68,68,0,"",true],
+      ["動画・仕上げ","",58,84,0,""]
+    ]],
+    ["撮影・編集", [
+      ["撮影","撮影",78,92,0,""],
+      ["ラッシュチェック","",80,80,0,"",true,"week",4,1],
+      ["編集・音響","",88,99,0,"MA は最終週"],
+      ["初号試写","",101,101,0,"納品前の最終チェック",true,"none",1,0,true]
+    ]]
+  ];
+  state.name = "新規プロジェクト";
+  state.groups = [];
+  state.tasks = [];
+  let ci = 0;
+  for(const [gname, list] of defs){
+    const g = {id: nid("g"), name: gname, collapsed: false, color: null};
+    state.groups.push(g);
+    for(const r of list){
+      state.tasks.push({
+        id: nid(), gid: g.id, name: r[0], who: r[1],
+        start: fmtD(addD(base, r[2])), end: fmtD(addD(base, r[3])),
+        progress: r[4], color: PALETTE[ci % PALETTE.length], memo: r[5] || "",
+        milestone: !!r[6], repeat: r[7] || "none", count: r[8] || 1, done: r[9] || 0,
+        goal: !!r[10]
+      });
+      syncMilestone(state.tasks[state.tasks.length - 1]);
+      ci++;
+    }
+  }
+}
+
+/* ======================= マイルストーンの繰り返し ======================= */
+const REPEAT_LABEL = {none:"なし", day:"毎日", week:"毎週", "2week":"隔週", month:"毎月"};
+const circled = n => (n >= 1 && n <= 20) ? String.fromCharCode(0x245F + n) : String(n);
+
+function msDates(t){
+  const s = parseD(t.start);
+  const n = Math.max(1, (t.count|0) || 1);
+  const rp = t.repeat || "none";
+  const out = [];
+  for(let i = 0; i < n; i++){
+    if(rp === "month"){
+      const d = new Date(s), y = d.getUTCFullYear(), m = d.getUTCMonth() + i;
+      const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      out.push(Date.UTC(y, m, Math.min(d.getUTCDate(), lastDay)));
+    }else{
+      const step = rp === "day" ? 1 : rp === "week" ? 7 : rp === "2week" ? 14 : 0;
+      out.push(addD(s, step * i));
+    }
+  }
+  return out;
+}
+
+/* ゴールまでの残り日数と、その内訳（土日・祝日・平日） */
+function countdown(ms){
+  const today = todayMs();
+  const days = diffD(today, ms);
+  const a = days >= 0 ? addD(today, 1) : addD(ms, 1);
+  const b = days >= 0 ? ms : today;
+  let n = 0, we = 0, hol = 0;
+  for(let d = a; d <= b; d = addD(d, 1)){
+    n++;
+    const w = dow(d);
+    if(w === 0 || w === 6) we++;
+    else if(holidayName(d)) hol++;
+  }
+  return {days, span: n, we, hol, work: n - we - hol};
+}
+function countdownShort(ms){
+  const c = countdown(ms);
+  if(c.days === 0) return "本日";
+  if(c.days < 0) return Math.abs(c.days) + "日超過";
+  return "あと" + c.days + "日（土日" + c.we + "）";
+}
+function countdownLong(ms){
+  const c = countdown(ms);
+  if(c.days === 0) return "本日がゴールです";
+  const head = c.days > 0 ? "あと " + c.days + " 日" : Math.abs(c.days) + " 日超過";
+  return head + "　—　平日 " + c.work + "日 ／ 土日 " + c.we + "日 ／ 祝日 " + c.hol + "日";
+}
+
+/* 繰り返しの設定から end と progress を導き出す */
+function syncMilestone(t){
+  if(!t || !t.milestone) return;
+  if(t.goal){ t.repeat = "none"; t.count = 1; }
+  if(!t.repeat || t.repeat === "none"){ t.repeat = "none"; t.count = 1; }
+  t.count = Math.max(1, Math.min(60, (t.count|0) || 1));
+  t.done = Math.max(0, Math.min(t.count, t.done|0));
+  const ds = msDates(t);
+  t.end = fmtD(ds[ds.length - 1]);
+  t.progress = Math.round(t.done / t.count * 100);
+}
+
+/* ======================= 補助 ======================= */
+function textOn(hex){
+  const h = String(hex).replace("#","");
+  const r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
+  return (0.299*r + 0.587*g + 0.114*b) > 150 ? "#2B2A27" : "#ffffff";
+}
+const taskById = id => state.tasks.find(t => t.id === id) || null;
+
+/* ロック判定: 全体ロック > 工程のロック > 個別のロック */
+function isLocked(t){
+  if(state.lockAll || !t) return !!state.lockAll;
+  if(t.locked) return true;
+  return groupLocked(state.groups.find(x => x.id === t.gid));
+}
+function groupLocked(g){
+  if(state.lockAll) return true;
+  while(g){
+    if(g.locked) return true;
+    g = g.pid ? state.groups.find(x => x.id === g.pid) : null;
+  }
+  return false;
+}
+function lockedNotice(){ toast("ロックされています。解除してから操作してください"); }
+const groupById = id => state.groups.find(g => g.id === id) || null;
+
+function markDirty(v){
+  state.dirty = v !== false;
+  $("dirty").classList.toggle("on", state.dirty);
+  if(state.dirty){ queueBackup(); histQueue(); } else backupNow();
+}
+
+function toast(msg){
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("on");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("on"), 2600);
+}
+
+function computeRange(){
+  const today = todayMs();
+  let min = today, max = today;
+  for(const t of state.tasks){
+    const s = parseD(t.start), e = parseD(t.end);
+    if(s < min) min = s;
+    if(e > max) max = e;
+  }
+  let start = addD(min, -7), end = addD(max, 14);
+  start = addD(start, -((dow(start) + 6) % 7));
+  if(diffD(start, end) < 41) end = addD(start, 41);
+  content = {start, end};
+
+  /* 端のタスクも画面中央に寄せられるよう、左右に画面半分ぶんの余白を足す */
+  const vis = Math.max(320, (scroller.clientWidth || 1200) - LEFT_W);
+  const buf = Math.ceil(vis / 2 / state.dayW);
+  range = {start: addD(start, -buf), end: addD(end, buf)};
+}
+
+/* 工程は 2 階層まで。pid を持つものがサブ工程 */
+const childGroups = g => state.groups.filter(x => x.pid === g.id);
+const directTasks = g => state.tasks.filter(t => t.gid === g.id);
+function allTasks(g){
+  let out = directTasks(g);
+  for(const c of childGroups(g)) out = out.concat(directTasks(c));
+  return out;
+}
+function groupPath(g){
+  if(!g) return "";
+  const p = g.pid ? groupById(g.pid) : null;
+  return p ? p.name + " / " + g.name : g.name;
+}
+const siblingGroups = g => state.groups.filter(x => (x.pid || null) === (g.pid || null));
+
+/* 親のすぐ後ろに子が並ぶ形へ整える */
+function normalizeGroups(){
+  const out = [];
+  for(const g of state.groups) if(!g.pid){
+    out.push(g);
+    for(const c of state.groups) if(c.pid === g.id) out.push(c);
+  }
+  for(const g of state.groups) if(!out.includes(g)){ g.pid = null; out.push(g); }
+  state.groups = out;
+}
+function reorderSiblings(g, newIndex){
+  const rest = siblingGroups(g).filter(x => x !== g);
+  rest.splice(Math.max(0, Math.min(rest.length, newIndex)), 0, g);
+  const others = state.groups.filter(x => (x.pid || null) !== (g.pid || null));
+  state.groups = others.concat(rest);
+  normalizeGroups();
+}
+
+/* 表示行（工程ヘッダー + タスク）を組み立てる */
+function buildRowList(){
+  const out = [];
+  const push = (g, depth) => {
+    const kids = allTasks(g);
+    out.push({type:"g", g, kids, depth});
+    if(g.collapsed || g.stacked) return;      /* スタック時は子行を出さず 1 行にまとめる */
+    for(const t of directTasks(g)) out.push({type:"t", t, depth: depth + 1});
+    for(const c of childGroups(g)) push(c, depth + 1);
+  };
+  for(const g of state.groups) if(!g.pid) push(g, 0);
+
+  const un = state.tasks.filter(t => !t.gid || !groupById(t.gid));
+  if(un.length){
+    out.push({type:"g", g:{id:null, name:"工程なし", collapsed: state.unCollapsed}, kids: un, plain: true, depth: 0});
+    if(!state.unCollapsed) for(const t of un) out.push({type:"t", t, depth: 1});
+  }
+  return out;
+}
+
+function groupSpan(kids){
+  if(!kids.length) return null;
+  let s = Infinity, e = -Infinity, done = 0, days = 0;
+  for(const t of kids){
+    const ts = parseD(t.start), te = parseD(t.end);
+    if(ts < s) s = ts;
+    if(te > e) e = te;
+    const d = t.milestone ? 1 : diffD(ts, te) + 1;
+    days += d;
+    done += d * ((t.progress || 0) / 100);
+  }
+  return {s, e, pg: days ? Math.round(done / days * 100) : 0};
+}
+
+/* ======================= サイドバーの幅 ======================= */
+function setLeftW(w, skipRender){
+  LEFT_W = Math.max(LEFT_MIN, Math.min(LEFT_MAX, Math.round(w)));
+  document.documentElement.style.setProperty("--left-w", LEFT_W + "px");
+  if(!skipRender) render();
+  positionResizer();
+}
+function positionResizer(){
+  const r = scroller.getBoundingClientRect(), el = $("colresize");
+  el.style.display = "block";
+  el.style.left = (r.left + LEFT_W - 5) + "px";
+  el.style.top = r.top + "px";
+  el.style.height = r.height + "px";
+}
+(function(){
+  const el = $("colresize");
+  let x0 = 0, w0 = 0, raf = 0, pend = 0;
+  el.addEventListener("pointerdown", e => {
+    if(e.button !== 0) return;
+    x0 = e.clientX; w0 = LEFT_W;
+    el.classList.add("on");
+    el.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  el.addEventListener("pointermove", e => {
+    if(!el.classList.contains("on")) return;
+    pend = w0 + (e.clientX - x0);
+    if(raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      LEFT_W = Math.max(LEFT_MIN, Math.min(LEFT_MAX, Math.round(pend)));
+      document.documentElement.style.setProperty("--left-w", LEFT_W + "px");
+      const px = (diffD(range.start, range.end) + 1) * state.dayW;
+      grid.style.width = (LEFT_W + px) + "px";
+      bgEl.style.left = LEFT_W + "px";
+      positionResizer();
+    });
+  });
+  const stop = () => {
+    if(!el.classList.contains("on")) return;
+    el.classList.remove("on");
+    markDirty(); render(); paintSelection();
+  };
+  el.addEventListener("pointerup", stop);
+  el.addEventListener("pointercancel", stop);
+  el.addEventListener("dblclick", () => { setLeftW(268); markDirty(); });
+})();
+addEventListener("resize", positionResizer);
+
+/* ======================= 描画 ======================= */
+function render(){
+  computeRange();
+  const dayW = state.dayW;
+  const total = diffD(range.start, range.end) + 1;
+  const px = total * dayW;
+
+  grid.style.width = (LEFT_W + px) + "px";
+  hdrTrack.style.width = px + "px";
+  bgEl.style.left = LEFT_W + "px";
+  bgEl.style.width = px + "px";
+
+  renderHeader(total, dayW);
+  renderBg(total, dayW);
+  renderRows(px, dayW);
+
+  positionResizer();
+  emptyEl.hidden = state.tasks.length > 0;
+  $("rows").style.minHeight = state.tasks.length ? "" : "150px";
+  $("stat").textContent = state.tasks.length
+    ? state.tasks.length + "件 / " + fmtD(content.start).slice(5) + " 〜 " + fmtD(content.end).slice(5)
+    : "";
+}
+
+function renderHeader(total, dayW){
+  const f = document.createDocumentFragment();
+  let i = 0;
+  while(i < total){
+    const d = new Date(addD(range.start, i));
+    const y = d.getUTCFullYear(), mo = d.getUTCMonth();
+    let j = i;
+    while(j < total){
+      const dd = new Date(addD(range.start, j));
+      if(dd.getUTCFullYear() !== y || dd.getUTCMonth() !== mo) break;
+      j++;
+    }
+    const el = document.createElement("div");
+    el.className = "mon";
+    el.style.left = (i*dayW) + "px";
+    el.style.width = ((j-i)*dayW) + "px";
+    el.textContent = (mo === 0 || i === 0) ? y + "年" + (mo+1) + "月" : (mo+1) + "月";
+    f.appendChild(el);
+    i = j;
+  }
+  const today = todayMs();
+  for(let k = 0; k < total; k++){
+    const ms = addD(range.start, k), w = dow(ms), dnum = new Date(ms).getUTCDate();
+    const hol = holidayName(ms);
+    const el = document.createElement("div");
+    el.className = "day" + (w===0 || hol ? " sun" : w===6 ? " we" : "")
+      + (ms===today ? " today" : "") + (ms < today ? " past" : "");
+    el.title = fmtD(ms).replace(/-/g, "/") + "（" + WD[w] + "）" + (hol ? "　" + hol : "");
+    el.style.left = (k*dayW) + "px";
+    el.style.width = dayW + "px";
+    if(dayW >= 22) el.innerHTML = "<div>"+dnum+'</div><div class="wd">'+WD[w]+"</div>";
+    else if(dayW >= 13) el.textContent = dnum;
+    else if(w === 1 && dayW >= 5) el.textContent = dnum;
+    f.appendChild(el);
+  }
+  hdrTrack.replaceChildren(f);
+}
+
+/* 指では吹き出しが出ないので、日付をタップしたら中身を出す */
+hdrTrack.addEventListener("click", e => {
+  const d = e.target.closest(".day");
+  if(!d || !d.title) return;
+  const r = d.getBoundingClientRect();
+  tip.textContent = d.title;
+  tip.style.display = "block";
+  tip.style.left = Math.min(Math.max(8, r.left - 40), innerWidth - 210) + "px";
+  tip.style.top = (r.bottom + 6) + "px";
+  clearTimeout(tip._t);
+  tip._t = setTimeout(() => { if(!drag) tip.style.display = "none"; }, 2200);
+});
+
+function renderBg(total, dayW){
+  const f = document.createDocumentFragment();
+  bgEl.style.backgroundImage =
+    "repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px " + dayW + "px)";
+  for(let k = 0; k < total; k++){
+    const ms = addD(range.start, k), w = dow(ms);
+    if(isOff(ms)){
+      const el = document.createElement("div");
+      el.className = "we" + (w !== 0 && w !== 6 ? " hol" : "");
+      el.style.left = (k*dayW)+"px"; el.style.width = dayW+"px";
+      f.appendChild(el);
+    }
+    if(w === 1){
+      const el = document.createElement("div");
+      el.className = "wk"; el.style.left = (k*dayW)+"px";
+      f.appendChild(el);
+    }
+  }
+  const t = todayMs();
+  if(t > range.start){
+    const el = document.createElement("div");
+    el.className = "past";
+    el.style.width = (Math.min(diffD(range.start, t), total) * dayW) + "px";
+    f.appendChild(el);
+  }
+  if(t >= range.start && t <= range.end){
+    const el = document.createElement("div");
+    el.className = "today"; el.style.left = (diffD(range.start, t)*dayW)+"px";
+    f.appendChild(el);
+  }
+  bgEl.replaceChildren(f);
+}
+
+function renderRows(px, dayW){
+  const f = document.createDocumentFragment();
+
+  for(const item of buildRowList()){
+    const row = document.createElement("div");
+    const track = document.createElement("div");
+    track.className = "track";
+    track.style.width = px + "px";
+
+    if(item.type === "g"){
+      const g = item.g;
+      row.className = "row grp" + (item.depth ? " sub" : "");
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.style.paddingLeft = (4 + item.depth * 16) + "px";
+      if(g.color){
+        const tint = mixHex(g.color, "#EFEEE8", .16);
+        row.style.background = tint;
+        cell.style.background = tint;
+        cell.style.boxShadow = "inset 4px 0 0 " + g.color;
+      }
+
+      cell.appendChild((item.plain || groupLocked(g)) ? holdGrip() : makeGrip("g", g, row));
+
+      const caret = document.createElement("button");
+      caret.className = "caret";
+      caret.textContent = g.collapsed ? "▶" : (g.stacked ? "▤" : "▼");
+      caret.title = g.collapsed ? "展開" : "折りたたむ";
+      caret.addEventListener("click", () => {
+        if(g.id === null) state.unCollapsed = !state.unCollapsed;
+        else g.collapsed = !g.collapsed;
+        markDirty(); render(); paintSelection();
+      });
+      cell.appendChild(caret);
+
+      if(item.plain){
+        const sp = document.createElement("div");
+        sp.className = "g-name"; sp.textContent = g.name;
+        sp.style.color = "var(--ink-soft)"; sp.style.padding = "0 4px";
+        cell.appendChild(sp);
+      }else{
+        const inp = document.createElement("input");
+        inp.className = "g-name"; inp.value = g.name; inp.setAttribute("aria-label","工程名");
+        inp.addEventListener("input", () => { g.name = inp.value; markDirty(); refreshGroupSelect(); });
+        cell.appendChild(inp);
+      }
+
+      const cnt = document.createElement("div");
+      cnt.className = "g-count";
+      cnt.textContent = item.kids.length + "件";
+      cell.appendChild(cnt);
+
+      if(!item.plain){
+        const tools = document.createElement("div");
+        tools.className = "g-tools";
+        const mk = (label, title, fn, cls) => {
+          const b = document.createElement("button");
+          b.textContent = label; b.title = title;
+          if(cls) b.className = cls;
+          b.addEventListener("click", fn);
+          return b;
+        };
+        const cbtn = mk("●","工程の色", e => { e.stopPropagation(); openGroupPalette(g, e.currentTarget); });
+        cbtn.style.color = g.color || "var(--ink-soft)";
+        tools.append(
+          cbtn,
+          mk("▲","上へ", () => moveGroup(g, -1)),
+          mk("▼","下へ", () => moveGroup(g, 1)),
+          mk("✕","工程を削除", () => delGroup(g), "x")
+        );
+        cell.appendChild(tools);
+      }
+
+      if(g.locked || state.lockAll){
+        const lk = document.createElement("div");
+        lk.className = "lockmark";
+        lk.title = g.locked ? "この工程はロックされています" : "全体ロック中";
+        cell.insertBefore(lk, cnt);
+      }
+      if(!item.plain){
+        row.dataset.gid = g.id;
+        row.addEventListener("click", e => {
+          if(e.target.closest("button, input, .rowgrip, .bar, .ms")) return;
+          selectGroup(g.id);
+        });
+        if(state.selGid === g.id) row.classList.add("gsel");
+      }
+
+      if(g.stacked && item.kids.length){
+        /* スタック表示: 配下のバーを 1 行にまとめて描く */
+        for(const t of item.kids) drawTaskBar(track, t, dayW, px, true);
+        row.append(cell, track);
+        f.appendChild(row);
+        continue;
+      }
+
+      const sp = groupSpan(item.kids);
+      if(sp){
+        const left = diffD(range.start, sp.s) * dayW;
+        const w = Math.max(dayW, (diffD(sp.s, sp.e) + 1) * dayW);
+        const gb = document.createElement("div");
+        gb.className = "gbar";
+        gb.style.setProperty("--gc", g.color || "#5C5852");
+        gb.style.left = left + "px";
+        gb.style.width = w + "px";
+        const gf = document.createElement("div");
+        gf.className = "gfill";
+        gf.style.width = (100 - sp.pg) + "%";
+        gf.style.left = sp.pg + "%";
+        gb.appendChild(gf);
+        track.appendChild(gb);
+
+        const lb = document.createElement("div");
+        lb.className = "glb";
+        lb.style.left = (left + w + 8) + "px";
+        lb.textContent = sp.pg + "%・" + (diffD(sp.s, sp.e) + 1) + "日";
+        track.appendChild(lb);
+      }
+
+      row.append(cell, track);
+      f.appendChild(row);
+      continue;
+    }
+
+    /* --- タスク行 --- */
+    const t = item.t;
+    row.className = "row" + (t.id === state.selId ? " sel" : "");
+    row.dataset.id = t.id;
+
+    const cell = document.createElement("div");
+    cell.className = "cell";
+
+    const chip = document.createElement("div");
+    if(t.milestone && t.goal){
+      chip.className = "chip flag" + ((t.done|0) >= 1 ? " done" : "");
+      chip.style.color = t.color;
+    }else{
+      chip.className = "chip" + (t.milestone ? " dia" : "");
+      chip.style.background = t.milestone && (t.done|0) < ((t.count|0)||1) ? "var(--paper-2)" : t.color;
+      if(t.milestone) chip.style.border = "1.5px solid " + t.color;
+    }
+
+    const iName = document.createElement("input");
+    iName.className = "i-name"; iName.value = t.name; iName.setAttribute("aria-label","タスク名");
+    iName.addEventListener("input", () => {
+      t.name = iName.value; markDirty();
+      const lb = row.querySelector(".lb"), ol = row.querySelector(".outlb, .mslb");
+      if(lb) lb.textContent = t.name;
+      if(ol) ol.textContent = t.name;
+      if(state.selId === t.id) $("iName").value = t.name;
+    });
+
+    const iWho = document.createElement("input");
+    iWho.className = "i-who"; iWho.value = t.who || ""; iWho.setAttribute("aria-label","担当");
+    iWho.addEventListener("input", () => {
+      t.who = iWho.value; markDirty();
+      if(state.selId === t.id) $("iWho").value = t.who;
+    });
+
+    cell.style.paddingLeft = (8 + (item.depth || 0) * 16) + "px";
+    const locked = isLocked(t);
+    cell.append(locked ? holdGrip() : makeGrip("t", t, row), chip);
+    if(locked){
+      const lk = document.createElement("div");
+      lk.className = "lockmark";
+      lk.title = state.lockAll ? "全体ロック中" : (t.locked ? "ロックされています" : "工程がロックされています");
+      cell.appendChild(lk);
+    }
+    cell.appendChild(iName);
+    cell.addEventListener("click", e => {
+      if(e.target.closest("input, .rowgrip")) return;
+      select(t.id);
+    });
+    if(t.memo){
+      const dot = document.createElement("div");
+      dot.className = "memo-dot"; dot.textContent = "✎"; dot.title = t.memo;
+      cell.appendChild(dot);
+    }
+    cell.appendChild(iWho);
+
+    drawTaskBar(track, t, dayW, px, false);
+    row.append(cell, track);
+    f.appendChild(row);
+  }
+
+  rowsInner.replaceChildren(f);
+}
+
+/* 1 本のタスク（またはマイルストーン）をトラックに描く。
+   stacked = true のときは工程行にまとめて描かれる */
+function drawTaskBar(track, t, dayW, px, stacked){
+  const locked = isLocked(t);
+  const s = parseD(t.start), e = parseD(t.end);
+
+  {
+    if(t.milestone){
+      const ds = msDates(t), n = ds.length;
+      const gapPx = n < 2 ? Infinity : diffD(ds[0], ds[1]) * dayW;
+      const showNums = gapPx >= 22;                       // ①②③ が並べられるか
+      const showName = gapPx >= t.name.length * 10 + 26;  // 名前まで入るか
+      ds.forEach((dms, i) => {
+        const cx = diffD(range.start, dms) * dayW + dayW/2;
+        const ms = document.createElement("div");
+        ms.className = "ms" + (t.id === state.selId ? " sel" : "") + (locked ? " locked" : "");
+        ms.style.left = (cx - 14) + "px";
+        ms.dataset.id = t.id;
+        ms.title = (n > 1 ? circled(i+1) + " " : "") + fmtD(dms) + (t.memo ? "\n" + t.memo : "");
+        const mark = document.createElement("div");
+        if(t.goal){
+          mark.className = "gflag" + ((t.done|0) >= 1 ? "" : " open");
+          mark.style.color = t.color;
+        }else{
+          mark.className = "msd";
+          mark.style.borderColor = t.color;
+          mark.style.background = i < (t.done|0) ? t.color : "var(--paper-2)";
+        }
+        ms.appendChild(mark);
+        track.appendChild(ms);
+
+        const mlb = document.createElement("div");
+        mlb.className = "mslb";
+        mlb.style.left = (cx + 14) + "px";
+        if(t.goal && i === 0){
+          mlb.textContent = t.name;
+          const cd = document.createElement("span");
+          const c = countdown(dms);
+          cd.className = "cd" + (c.days < 0 || (t.done|0) >= 1 ? "" : "");
+          if((t.done|0) >= 1) cd.className = "cd done";
+          cd.textContent = countdownShort(dms);
+          mlb.appendChild(cd);
+        }else{
+          mlb.textContent = i === 0
+            ? (showName ? (n > 1 ? t.name + " " + circled(1) : t.name)
+                        : (showNums ? circled(1) : ""))
+            : (showNums ? circled(i+1) : "");
+        }
+        if(i > 0) mlb.style.color = "var(--ink-soft)";
+        if(stacked) mlb.style.display = "none";
+        track.appendChild(mlb);
+      });
+      return;
+    }
+
+    const left = diffD(range.start, s) * dayW;
+    const w = Math.max(dayW, (diffD(s, e) + 1) * dayW);
+
+    const bar = document.createElement("div");
+    bar.className = "bar" + (t.id === state.selId ? " sel" : "") + (locked ? " locked" : "");
+    bar.style.left = left + "px";
+    bar.style.width = w + "px";
+    bar.style.background = t.color;
+    bar.dataset.id = t.id;
+    if(t.memo) bar.title = t.memo;
+
+    const fill = document.createElement("div");
+    fill.className = "fill";
+    fill.style.width = (t.progress || 0) + "%";
+
+    const lb = document.createElement("div");
+    lb.className = "lb";
+    lb.style.color = textOn(t.color);
+    lb.textContent = w >= 56 ? t.name : "";
+
+    bar.append(fill, lb);
+    if(!locked){
+      const gl = document.createElement("div"); gl.className = "grip l";
+      const gr = document.createElement("div"); gr.className = "grip r";
+      bar.append(gl, gr);
+    }
+
+    if(t.memo){
+      const mk = document.createElement("div");
+      mk.className = "mk";
+      mk.style.borderColor = "transparent " + textOn(t.color) + " transparent transparent";
+      mk.style.opacity = ".65";
+      bar.appendChild(mk);
+    }
+    track.appendChild(bar);
+
+    if(w < 56 && !stacked){
+      const ol = document.createElement("div");
+      ol.className = "outlb";
+      ol.style.left = (left + w + 6) + "px";
+      ol.textContent = t.name;
+      track.appendChild(ol);
+    }
+  }
+}
+
+/* ======================= 行のドラッグ＆ドロップ ======================= */
+let rowDrag = null;
+
+function makeGrip(kind, obj, rowEl){
+  const gr = document.createElement("div");
+  gr.className = "rowgrip";
+  gr.textContent = "⋮⋮";
+  gr.title = kind === "g" ? "ドラッグして工程を並べ替え" : "ドラッグして並べ替え";
+  gr.addEventListener("pointerdown", e => {
+    if(e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    startRowDrag(e, kind, obj, rowEl, gr);
+  });
+  return gr;
+}
+function holdGrip(){
+  const d = document.createElement("div");
+  d.className = "rowgrip hold";
+  return d;
+}
+
+function taskSlot(clientY){
+  const els = rowDrag.els, items = rowDrag.items;
+  let slot = els.length;
+  for(let i = 0; i < els.length; i++){
+    const r = els[i].getBoundingClientRect();
+    if(clientY < r.top + r.height/2){ slot = i; break; }
+  }
+  if(items.length && items[0].type === "g") slot = Math.max(1, slot);
+  const y = slot < els.length
+    ? els[slot].getBoundingClientRect().top
+    : els[els.length - 1].getBoundingClientRect().bottom;
+  return {slot, y};
+}
+
+function groupSlot(clientY){
+  const items = rowDrag.items, els = rowDrag.els;
+  const pid = rowDrag.obj.pid || null;
+  const sibs = siblingGroups(rowDrag.obj);
+  let gi = 0, lastBottom = 0;
+  for(let i = 0; i < items.length; i++){
+    const it = items[i];
+    if(it.type !== "g" || it.plain || (it.g.pid || null) !== pid) continue;
+    let end = i;
+    while(end + 1 < items.length && items[end+1].depth > it.depth) end++;
+    const top = els[i].getBoundingClientRect().top;
+    const bottom = els[end].getBoundingClientRect().bottom;
+    lastBottom = bottom;
+    if(clientY < (top + bottom) / 2) return {slot: gi, y: top};
+    gi++;
+  }
+  return {slot: sibs.length, y: lastBottom || (els[els.length-1] ? els[els.length-1].getBoundingClientRect().bottom : 0)};
+}
+
+function startRowDrag(e, kind, obj, rowEl, gr){
+  rowDrag = {kind, obj, rowEl, items: buildRowList(), els: [...rowsInner.children], res: null};
+  rowEl.classList.add("dragging");
+  gr.setPointerCapture(e.pointerId);
+  gr.addEventListener("pointermove", onRowMove);
+  gr.addEventListener("pointerup", endRowDrag);
+  gr.addEventListener("pointercancel", endRowDrag);
+  $("dropline").style.display = "block";
+  onRowMove(e);
+}
+
+function onRowMove(e){
+  if(!rowDrag) return;
+  const r = rowDrag.kind === "g" ? groupSlot(e.clientY) : taskSlot(e.clientY);
+  rowDrag.res = r;
+  const rr = $("rows").getBoundingClientRect();
+  $("dropline").style.top = (r.y - rr.top - 1) + "px";
+}
+
+function endRowDrag(){
+  if(!rowDrag) return;
+  const d = rowDrag;
+  rowDrag = null;
+  d.rowEl.classList.remove("dragging");
+  $("dropline").style.display = "none";
+  if(d.res){
+    if(d.kind === "g") dropGroup(d.obj, d.res.slot);
+    else dropTask(d.obj, d.items, d.res.slot);
+  }
+  markDirty(); render(); paintSelection();
+}
+
+function moveTaskTo(t, gid, idx){
+  state.tasks.splice(state.tasks.indexOf(t), 1);
+  t.gid = gid;
+  const sibs = state.tasks.filter(x => (x.gid || null) === (gid || null));
+  let at;
+  if(!sibs.length) at = state.tasks.length;
+  else if(idx >= sibs.length) at = state.tasks.indexOf(sibs[sibs.length - 1]) + 1;
+  else at = state.tasks.indexOf(sibs[idx]);
+  state.tasks.splice(at, 0, t);
+  const g = groupById(gid);
+  if(g && g.collapsed) g.collapsed = false;
+  if(!gid) state.unCollapsed = false;
+}
+
+function dropTask(t, items, slot){
+  if(isLocked(t)){ lockedNotice(); return; }
+  let gid = null, idx = 0;
+  for(let i = slot - 1; i >= 0; i--){
+    const it = items[i];
+    if(it.type === "t" && it.t === t) continue;
+    if(it.type === "g"){ gid = it.g.id; idx = 0; break; }
+    gid = it.t.gid || null;
+    const sibs = state.tasks.filter(x => (x.gid || null) === gid && x !== t);
+    idx = sibs.indexOf(it.t) + 1;
+    break;
+  }
+  if(groupLocked(groupById(gid))){ lockedNotice(); return; }
+  moveTaskTo(t, gid, idx);
+}
+
+function dropGroup(g, idx){
+  if(groupLocked(g)){ lockedNotice(); return; }
+  const cur = siblingGroups(g).indexOf(g);
+  if(cur < 0) return;
+  reorderSiblings(g, idx > cur ? idx - 1 : idx);
+}
+
+/* ======================= 選択・インスペクター ======================= */
+function select(id){
+  state.selId = taskById(id) ? id : null;
+  if(state.selId) state.selGid = null;
+  paintSelection();
+}
+function selectGroup(gid){
+  if(!groupById(gid)) return;
+  state.selGid = gid;
+  state.selId = null;
+  paintSelection();
+}
+function paintSelection(){
+  if(state.selId && !taskById(state.selId)) state.selId = null;
+  if(state.selGid && !groupById(state.selGid)) state.selGid = null;
+  document.querySelectorAll(".row").forEach(r => {
+    r.classList.toggle("sel", !!state.selId && r.dataset.id === state.selId);
+    r.classList.toggle("gsel", !!state.selGid && r.dataset.gid === state.selGid);
+  });
+  document.querySelectorAll(".bar, .ms").forEach(b =>
+    b.classList.toggle("sel", !!state.selId && b.dataset.id === state.selId));
+  syncInspector();
+}
+
+function refreshGroupSelect(){
+  const sel = $("iGroup");
+  const cur = sel.value;
+  sel.replaceChildren();
+  for(const g of state.groups){
+    const o = document.createElement("option");
+    o.value = g.id;
+    o.textContent = (g.pid ? "　└ " : "") + (g.name || "（無題の工程）");
+    sel.appendChild(o);
+  }
+  const o = document.createElement("option");
+  o.value = ""; o.textContent = "工程なし";
+  sel.appendChild(o);
+  const t = taskById(state.selId);
+  sel.value = t ? (groupById(t.gid) ? t.gid : "") : cur;
+}
+
+function syncInspector(){
+  const g = state.selGid ? groupById(state.selGid) : null;
+  $("ginsp").classList.toggle("on", !!g);
+  if(g){
+    $("gName").value = g.name;
+    [...$("gSw").children].forEach(b =>
+      b.classList.toggle("on", String(g.color || "").toLowerCase() === b.dataset.c.toLowerCase()));
+  }
+  if(g){
+    const gl = groupLocked(g);
+    $("gLock").checked = !!g.locked;
+    $("gLock").disabled = !!state.lockAll;
+    $("gStack").checked = !!g.stacked;
+    $("gSub").disabled = gl || !!g.pid;
+    ["gUp","gDown","gDel"].forEach(id => $(id).disabled = gl);
+  }
+  $("bLockAll").classList.toggle("on", !!state.lockAll);
+  const t = taskById(state.selId);
+  const p = $("insp");
+  if(!t){ p.classList.remove("on"); $("rowDates").hidden = true; return; }
+  const lk = isLocked(t);
+  $("iLock").checked = !!t.locked;
+  $("iLock").disabled = !!state.lockAll || (groupById(t.gid) || {}).locked === true;
+  ["iStart","iEnd","iRep","iCount","iMs","iGroup","bUp","bDown","bDel"]
+    .forEach(id => $(id).disabled = lk);
+  p.classList.add("on");
+  $("iName").value = t.name;
+  $("iWho").value = t.who || "";
+  $("iStart").value = t.start;
+  $("iEnd").value = t.end;
+  $("iPg").value = t.progress || 0;
+  $("pgVal").textContent = (t.progress || 0) + "%";
+  $("iMemo").value = t.memo || "";
+  const isMs = !!t.milestone, cnt = (t.count|0) || 1, multi = isMs && cnt > 1;
+  $("iMs").checked = isMs;
+  $("iRep").value = t.repeat || "none";
+  $("iCount").value = cnt;
+  $("iDoneN").value = t.done || 0;
+  $("iDoneN").max = cnt;
+  $("iDone").checked = (t.done|0) >= 1;
+  $("fEnd").hidden = isMs;
+  $("fPg").hidden = isMs;
+  $("fRep").hidden = !isMs;
+  $("fCount").hidden = !isMs || (t.repeat || "none") === "none";
+  $("fDone").hidden = !isMs || multi;
+  $("fDoneN").hidden = !multi;
+  $("fGoal").hidden = !isMs;
+  $("iGoal").checked = !!t.goal;
+  $("iGoal").disabled = lk;
+  if(isMs && t.goal){
+    $("fRep").hidden = true; $("fCount").hidden = true; $("fDoneN").hidden = true;
+    $("fDone").hidden = false;
+    $("rowGoal").hidden = false;
+    const el = $("goalTxt");
+    el.textContent = countdownLong(parseD(t.start));
+    el.style.color = countdown(parseD(t.start)).days < 0 ? "var(--red)" : "var(--ink)";
+  }else{
+    $("rowGoal").hidden = true;
+  }
+  $("rowDates").hidden = !multi || (isMs && t.goal);
+  if(multi){
+    const ds = msDates(t).map(d => fmtD(d).slice(5).replace("-", "/"));
+    $("msDatesTxt").textContent = ds.length > 10
+      ? ds.slice(0, 10).join("、") + " …他" + (ds.length - 10) + "回"
+      : ds.join("、");
+  }
+  refreshGroupSelect();
+  document.querySelectorAll("#iSw button").forEach(b =>
+    b.classList.toggle("on", b.dataset.c.toLowerCase() === String(t.color).toLowerCase()));
+}
+
+/* ======================= ドラッグ ======================= */
+const tip = $("tip");
+let drag = null;
+let keepSelection = false;   // バー上で押し始めたクリックでは選択解除しない
+
+rowsInner.addEventListener("pointerdown", e => {
+  const el = e.target.closest(".bar, .ms");
+  if(!el || e.button !== 0) return;
+  const t = taskById(el.dataset.id);
+  if(!t) return;
+  keepSelection = true;
+  select(t.id);
+  if(isLocked(t)){ lockedNotice(); return; }
+  let mode = "move";
+  if(e.target.classList.contains("grip")) mode = e.target.classList.contains("l") ? "s" : "e";
+  drag = {
+    t, el, mode, isMs: !!t.milestone,
+    lb: el.parentNode.querySelector(".outlb, .mslb"),
+    x0: e.clientX, s0: parseD(t.start), e0: parseD(t.end), moved: false
+  };
+  if(drag.isMs){
+    const tr = el.parentNode;
+    const dots = [...tr.querySelectorAll(".ms")], labels = [...tr.querySelectorAll(".mslb")];
+    const ds = msDates(t);
+    drag.series = dots.map((d2, i) => ({d: d2, lb: labels[i], off: diffD(ds[0], ds[i] || ds[0])}));
+  }
+  el.setPointerCapture(e.pointerId);
+  el.style.cursor = mode === "move" ? "grabbing" : "col-resize";
+  e.preventDefault();
+});
+
+rowsInner.addEventListener("pointermove", e => {
+  if(!drag) return;
+  const dd = Math.round((e.clientX - drag.x0) / state.dayW);
+  if(dd !== 0) drag.moved = true;
+  let s = drag.s0, en = drag.e0;
+  if(drag.mode === "move"){ s = addD(drag.s0, dd); en = addD(drag.e0, dd); }
+  else if(drag.mode === "s"){ s = Math.min(addD(drag.s0, dd), drag.e0); }
+  else { en = Math.max(addD(drag.e0, dd), drag.s0); }
+  if(drag.isMs){
+    drag.series.forEach(m => {
+      const cx = diffD(range.start, addD(s, m.off)) * state.dayW + state.dayW/2;
+      m.d.style.left = (cx - 14) + "px";
+      if(m.lb) m.lb.style.left = (cx + 14) + "px";
+    });
+  }else{
+    const left = diffD(range.start, s) * state.dayW;
+    const w = (diffD(s, en) + 1) * state.dayW;
+    drag.el.style.left = left + "px";
+    drag.el.style.width = w + "px";
+    if(drag.lb) drag.lb.style.left = (left + w + 6) + "px";
+  }
+  drag.cur = {s, e: drag.isMs ? s : en};
+  tip.style.display = "block";
+  tip.textContent = drag.isMs ? fmtD(s)
+    : fmtD(s).slice(5) + " 〜 " + fmtD(en).slice(5) + "（" + (diffD(s,en)+1) + "日）";
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 170) + "px";
+  tip.style.top = (e.clientY - 30) + "px";
+});
+
+function endDrag(){
+  if(!drag) return;
+  drag.el.style.cursor = "";
+  if(drag.moved && drag.cur){
+    drag.t.start = fmtD(drag.cur.s);
+    drag.t.end = fmtD(drag.cur.e);
+    syncMilestone(drag.t);
+    markDirty(); render(); select(drag.t.id);
+  }
+  drag = null;
+  tip.style.display = "none";
+}
+rowsInner.addEventListener("pointerup", endDrag);
+rowsInner.addEventListener("pointercancel", endDrag);
+
+rowsInner.addEventListener("click", e => {
+  if(keepSelection){ keepSelection = false; return; }
+  if(e.target.classList.contains("track") && !e.target.closest(".grp")){
+    state.selGid = null; select(null);
+  }
+});
+$("rows").addEventListener("dblclick", e => {
+  if(state.lockAll){ lockedNotice(); return; }
+  const track = e.target.closest(".track");
+  if(track){
+    if(e.target !== track || track.closest(".grp")) return;
+    const rect = track.getBoundingClientRect();
+    addTask(addD(range.start, Math.max(0, Math.floor((e.clientX - rect.left) / state.dayW))));
+  }else if(e.target === $("rows")){
+    const rect = bgEl.getBoundingClientRect();
+    addTask(addD(range.start, Math.max(0, Math.floor((e.clientX - rect.left) / state.dayW))));
+  }
+});
+
+/* ======================= 操作 ======================= */
+function currentGid(){
+  const t = taskById(state.selId);
+  if(t && groupById(t.gid)) return t.gid;
+  return state.groups.length ? state.groups[state.groups.length-1].id : null;
+}
+
+function addItem(startMs, isMs){
+  const s = startMs != null ? startMs : todayMs();
+  const t = {
+    id: nid(), gid: currentGid(),
+    name: isMs ? "新しいマイルストーン" : "新しいタスク", who: "",
+    start: fmtD(s), end: fmtD(isMs ? s : addD(s, 2)),
+    progress: 0, color: PALETTE[state.tasks.length % PALETTE.length], memo: "",
+    milestone: !!isMs, goal: false, repeat: "none", count: 1, done: 0
+  };
+  const g = groupById(t.gid);
+  if(g && g.collapsed) g.collapsed = false;
+  state.tasks.push(t);
+  markDirty(); render(); select(t.id);
+  scrollToDate(s);
+  const inp = document.querySelector('.row[data-id="'+t.id+'"] .i-name');
+  if(inp){ inp.focus(); inp.select(); }
+}
+const addTask = ms => addItem(ms, false);
+
+function addGroup(pid){
+  const parent = pid ? groupById(pid) : null;
+  const g = {id: nid("g"), name: parent ? "新しいサブ工程" : "新しい工程",
+             collapsed: false, color: null, pid: parent ? parent.id : null, stacked: false};
+  if(parent){
+    /* 親のすぐ後ろ、既存のサブ工程の末尾に差し込む */
+    const subs = childGroups(parent);
+    const at = subs.length ? state.groups.indexOf(subs[subs.length-1]) + 1
+                           : state.groups.indexOf(parent) + 1;
+    state.groups.splice(at, 0, g);
+    if(parent.collapsed) parent.collapsed = false;
+    if(parent.stacked) parent.stacked = false;
+  }else state.groups.push(g);
+  markDirty(); render(); selectGroup(g.id); refreshGroupSelect();
+  const inp = document.querySelector('.row[data-gid="' + g.id + '"] .g-name');
+  if(inp && inp.tagName === "INPUT"){ inp.focus(); inp.select(); }
+}
+
+let gpopTarget = null;
+function openGroupPalette(g, btn){
+  gpopTarget = g;
+  const r = btn.getBoundingClientRect(), el = $("gpop");
+  el.hidden = false;
+  el.style.left = Math.min(r.left - 4, innerWidth - 230) + "px";
+  el.style.top = Math.min(r.bottom + 6, innerHeight - 110) + "px";
+  [...$("gpopSw").children].forEach(b =>
+    b.classList.toggle("on", String(g.color || "").toLowerCase() === b.dataset.c.toLowerCase()));
+}
+function closeGroupPalette(){ $("gpop").hidden = true; gpopTarget = null; }
+function setGroupColor(c){
+  if(!gpopTarget) return;
+  if(gpopTarget.color === c){ closeGroupPalette(); return; }
+  gpopTarget.color = c;
+  closeGroupPalette();
+  markDirty(); render(); paintSelection();
+}
+
+function moveGroup(g, d){
+  if(groupLocked(g)){ lockedNotice(); return; }
+  const sibs = siblingGroups(g), k = sibs.indexOf(g);
+  if(k + d < 0 || k + d >= sibs.length) return;
+  reorderSiblings(g, k + d);
+  markDirty(); render(); paintSelection();
+}
+
+function delGroup(g){
+  if(groupLocked(g)){ lockedNotice(); return; }
+  const subs = childGroups(g);
+  const n = allTasks(g).length;
+  let msg = "「" + g.name + "」を削除します。";
+  if(subs.length) msg += "中のサブ工程 " + subs.length + " 件も削除されます。";
+  if(n) msg += "タスク " + n + " 件は「工程なし」に移動します。";
+  if(!confirm(msg)) return;
+  const ids = [g.id].concat(subs.map(x => x.id));
+  state.tasks.forEach(t => { if(ids.includes(t.gid)) t.gid = null; });
+  state.groups = state.groups.filter(x => !ids.includes(x.id));
+  if(ids.includes(state.selGid)) state.selGid = null;
+  markDirty(); render(); paintSelection();
+}
+
+/* 画面中央にきている日付（ミリ秒。端数を含む） */
+function centerMs(){
+  return range.start + (scroller.scrollLeft + (scroller.clientWidth - LEFT_W) / 2) / state.dayW * DAY;
+}
+/* 拡大縮小の基準にする日付。選択中があればそれを優先する */
+function anchorMs(){
+  const t = taskById(state.selId);
+  if(t){
+    if(t.milestone){
+      const ds = msDates(t);
+      return ds[0] + DAY / 2;
+    }
+    return (parseD(t.start) + parseD(t.end) + DAY) / 2;
+  }
+  const g = state.selGid ? groupById(state.selGid) : null;
+  if(g){
+    const sp = groupSpan(state.tasks.filter(x => x.gid === g.id));
+    if(sp) return (sp.s + sp.e + DAY) / 2;
+  }
+  return centerMs();
+}
+/* 指定した日付を、スクローラ内の x 座標に合わせて表示幅を変える */
+function setZoom(newW, ms, atX){
+  const target = ms != null ? ms : anchorMs();
+  const w = Math.max(8, Math.min(56, Math.round(newW)));
+  if(w === state.dayW && ms == null) return;
+  state.dayW = w;
+  $("zoom").value = w;
+  render(); paintSelection();
+  const px = atX != null ? atX : LEFT_W + (scroller.clientWidth - LEFT_W) / 2;
+  scroller.scrollLeft = Math.max(0, (target - range.start) / DAY * w + LEFT_W - px);
+}
+/* 中身が全部収まる表示幅 */
+function fitWidth(){
+  computeRange();
+  const total = diffD(content.start, content.end) + 1;
+  const avail = Math.max(240, scroller.clientWidth - LEFT_W - 6);
+  return Math.max(8, Math.min(56, Math.floor(avail / total)));
+}
+function zoomToFit(){
+  const w = fitWidth();
+  state.dayW = w;
+  $("zoom").value = w;
+  render(); paintSelection();
+  scroller.scrollLeft = Math.max(0, diffD(range.start, content.start) * w);
+}
+
+function scrollToDate(ms){
+  scroller.scrollTo({left: Math.max(0, diffD(range.start, ms) * state.dayW - 220), behavior: "smooth"});
+}
+
+function moveTask(delta){
+  const t = taskById(state.selId);
+  if(!t) return;
+  if(isLocked(t)){ lockedNotice(); return; }
+  const sibs = state.tasks.filter(x => x.gid === t.gid);
+  const k = sibs.indexOf(t), other = sibs[k + delta];
+  if(!other) return;
+  const i = state.tasks.indexOf(t), j = state.tasks.indexOf(other);
+  [state.tasks[i], state.tasks[j]] = [state.tasks[j], state.tasks[i]];
+  markDirty(); render(); select(t.id);
+}
+
+function nudge(days, resize){
+  const t = taskById(state.selId);
+  if(!t) return;
+  if(isLocked(t)){ lockedNotice(); return; }
+  if(resize && t.milestone) return;
+  if(resize) t.end = fmtD(Math.max(addD(parseD(t.end), days), parseD(t.start)));
+  else { t.start = fmtD(addD(parseD(t.start), days)); t.end = fmtD(addD(parseD(t.end), days)); }
+  syncMilestone(t);
+  markDirty(); render(); select(t.id);
+}
+
+function foldAll(collapse){
+  state.groups.forEach(g => g.collapsed = collapse);
+  state.unCollapsed = collapse;
+  markDirty(); render(); paintSelection();
+}
+
+/* ======================= 保存・読み込み ======================= */
+function toJSON(){
+  return JSON.stringify({
+    format: "gantt-web", version: 4, appVersion: APP_VERSION, name: state.name,
+    unCollapsed: !!state.unCollapsed, lockAll: !!state.lockAll, leftW: LEFT_W,
+    groups: state.groups.map(g => ({id: g.id, name: g.name, collapsed: !!g.collapsed,
+      color: g.color || null, locked: !!g.locked, pid: g.pid || null, stacked: !!g.stacked})),
+    tasks: state.tasks.map(t => ({
+      gid: t.gid || null, name: t.name, who: t.who || "", start: t.start, end: t.end,
+      progress: t.progress || 0, color: t.color, memo: t.memo || "",
+      milestone: !!t.milestone, goal: !!t.goal, repeat: t.repeat || "none",
+      count: (t.count|0) || 1, done: t.done|0, locked: !!t.locked
+    }))
+  }, null, 2);
+}
+
+/* 保存ダイアログが使えるか。使えない場合はダウンロードに落とす */
+const CAN_PICK = typeof window.showSaveFilePicker === "function";
+let fileHandle = null;          // 上書き保存の対象（プロジェクトファイル）
+
+function setFileLabel(){
+  const el = $("fileLbl");
+  el.textContent = fileHandle ? fileHandle.name : "";
+  el.title = fileHandle ? "⌘S でこのファイルに上書き保存します" : "";
+}
+
+/* makeBlob は実際に必要になったときだけ呼ぶ（ダイアログを先に出すため） */
+async function saveBlob(makeBlob, name, desc, accept, pickerId){
+  if(!CAN_PICK){ download(await makeBlob(), name); return true; }
+  let h;
+  try{
+    h = await window.showSaveFilePicker({
+      suggestedName: name, id: pickerId,
+      types: [{description: desc, accept: accept}]
+    });
+  }catch(err){
+    if(err && err.name === "AbortError") return false;      // 取り消された
+    download(await makeBlob(), name);                        // 使えない環境
+    return true;
+  }
+  try{
+    const w = await h.createWritable();
+    await w.write(await makeBlob());
+    await w.close();
+    return h;
+  }catch(err){
+    alert("保存できませんでした。\n" + (err && err.message ? err.message : err));
+    return false;
+  }
+}
+
+function download(blob, filename){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const safeName = s => String(s || "project").replace(/[\/\\:*?"<>|]/g, "_").trim() || "project";
+
+async function save(askName){
+  const makeBlob = () => new Blob([toJSON()], {type: "application/json"});
+
+  /* 一度保存先を決めていれば、そのまま上書き */
+  if(!askName && fileHandle){
+    try{
+      const w = await fileHandle.createWritable();
+      await w.write(makeBlob());
+      await w.close();
+      markDirty(false);
+      toast("「" + fileHandle.name + "」に上書き保存しました");
+      return;
+    }catch(err){ /* 権限が切れていたらダイアログへ */ }
+  }
+
+  let base = safeName(state.name);
+  if(!CAN_PICK && askName){
+    const v = prompt("ファイル名を入力してください（拡張子は不要）", base);
+    if(v === null) return;
+    base = safeName(v);
+  }
+  const r = await saveBlob(makeBlob, base + ".gantt.json", "ガントチャート プロジェクト",
+                           {"application/json": [".json"]}, "gantt-project");
+  if(r === false) return;
+  if(r !== true){ fileHandle = r; setFileLabel(); }
+  markDirty(false);
+  toast(r === true ? "「" + base + ".gantt.json」を書き出しました"
+                   : "「" + r.name + "」に保存しました");
+}
+
+function load(text, quiet){
+  let d;
+  try{ d = JSON.parse(text); }
+  catch(err){ alert("このファイルは読み込めません。JSON の形式が正しくないようです。"); return false; }
+  const list = Array.isArray(d) ? d : (d.tasks || d.Tasks || []);
+  if(!Array.isArray(list)){ alert("タスクのデータが見つかりません。"); return false; }
+
+  state.name = d.name || d.title || "読み込んだプロジェクト";
+  const map = new Map();
+  state.groups = (d.groups || []).map(g => {
+    const ng = {id: nid("g"), name: g.name || "工程", collapsed: !!g.collapsed,
+      color: g.color || null, locked: !!g.locked, pid: g.pid || null, stacked: !!g.stacked};
+    map.set(g.id, ng.id);
+    return ng;
+  });
+  state.groups.forEach((ng, i) => {
+    const src = (d.groups || [])[i];
+    ng.pid = (src && src.pid && map.get(src.pid)) || null;
+  });
+  normalizeGroups();
+  state.unCollapsed = !!d.unCollapsed;
+  state.lockAll = !!d.lockAll;
+  setLeftW(d.leftW || 268, true);
+  state.tasks = list.map((r, i) => {
+    let pg = r.progress != null ? Number(r.progress) : 0;
+    if(pg > 0 && pg <= 1) pg = pg * 100;                     // Mac版は 0.0–1.0
+    const isMs = !!(r.milestone || r.isMilestone);
+    const st = fmtD(parseD(r.start || r.startDate || r.begin));
+    return {
+      id: nid(),
+      gid: map.get(r.gid) || null,
+      name: r.name || r.title || "無題",
+      who: r.who || r.assignee || r.owner || "",
+      start: st,
+      end: isMs ? st : fmtD(parseD(r.end || r.endDate || r.finish)),
+      progress: Math.max(0, Math.min(100, Math.round(pg))),
+      color: r.color || r.colorHex || PALETTE[i % PALETTE.length],
+      memo: r.memo || r.note || r.notes || "",
+      milestone: isMs,
+      goal: !!r.goal,
+      repeat: r.repeat || "none",
+      count: (r.count|0) || 1,
+      done: r.done != null ? (r.done|0) : (Math.round(pg) >= 100 ? 1 : 0),
+      locked: !!r.locked
+    };
+  });
+  state.tasks.forEach(syncMilestone);
+  $("projName").value = state.name;
+  markDirty(false);
+  render(); select(null);
+  histInit();
+  requestAnimationFrame(zoomToFit);
+  if(!quiet) toast("「" + state.name + "」を読み込みました");
+  return true;
+}
+
+/* ---------- CSV ---------- */
+function csvCell(v){
+  v = String(v == null ? "" : v);
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+async function exportCSV(){
+  const lines = [["工程","種別","名前","担当","開始日","終了日","日数","繰り返し","回数","進捗(%)","メモ"]];
+  for(const item of buildRowList()){
+    if(item.type !== "t") continue;
+    const t = item.t;
+    const g = groupById(t.gid);
+    lines.push([
+      g ? groupPath(g) : "", t.milestone ? "マイルストーン" : "タスク", t.name, t.who || "",
+      t.start, t.end,
+      t.milestone ? 0 : diffD(parseD(t.start), parseD(t.end)) + 1,
+      t.milestone ? (REPEAT_LABEL[t.repeat] || "なし") : "",
+      t.milestone ? ((t.count|0) || 1) : "",
+      t.progress || 0, t.memo || ""
+    ]);
+  }
+  const body = lines.map(r => r.map(csvCell).join(",")).join("\r\n");
+  const r = await saveBlob(() => new Blob(["\uFEFF" + body], {type: "text/csv;charset=utf-8"}),
+                           safeName(state.name) + ".csv", "CSV（表計算ソフト用）",
+                           {"text/csv": [".csv"]}, "gantt-sheet");
+  if(r !== false) toast("CSV を書き出しました");
+}
+
+/* ---------- Excel (.xlsx) 書き出し ---------- */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for(let n = 0; n < 256; n++){
+    let c = n;
+    for(let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf){
+  let c = 0xFFFFFFFF;
+  for(let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+/* 無圧縮 ZIP。xlsx は ZIP なので、これで Excel が読める形になります */
+function zipBlob(files, mime){
+  const enc = new TextEncoder();
+  const u16 = n => [n & 255, (n >>> 8) & 255];
+  const u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  const parts = [], dir = [];
+  let offset = 0;
+  for(const f of files){
+    const nm = enc.encode(f.name), data = enc.encode(f.data), crc = crc32(data);
+    const head = new Uint8Array([].concat(
+      u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(0), u16(0),
+      u32(crc), u32(data.length), u32(data.length), u16(nm.length), u16(0)));
+    parts.push(head, nm, data);
+    dir.push({nm, crc, size: data.length, offset});
+    offset += head.length + nm.length + data.length;
+  }
+  const cd = [];
+  let cdSize = 0;
+  for(const d of dir){
+    const h = new Uint8Array([].concat(
+      u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(0), u16(0),
+      u32(d.crc), u32(d.size), u32(d.size),
+      u16(d.nm.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(d.offset)));
+    cd.push(h, d.nm);
+    cdSize += h.length + d.nm.length;
+  }
+  const eocd = new Uint8Array([].concat(
+    u32(0x06054b50), u16(0), u16(0), u16(dir.length), u16(dir.length),
+    u32(cdSize), u32(offset), u16(0)));
+  return new Blob([...parts, ...cd, eocd], {type: mime});
+}
+
+const xmlEsc = v => String(v == null ? "" : v)
+  .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "")
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const XL_EPOCH = Date.UTC(1899, 11, 30);
+function colRef(i){
+  let n = i + 1, r = "";
+  while(n > 0){ const m = (n - 1) % 26; r = String.fromCharCode(65 + m) + r; n = (n - m - 1) / 26; }
+  return r;
+}
+
+async function exportXLSX(){
+  const HEAD = ["工程","種別","名前","担当","開始日","終了日","日数","繰り返し","回数","進捗(%)","メモ"];
+  const WIDTH = [16,13,28,10,12,12,7,10,7,9,44];
+
+  const fills = [
+    '<fill><patternFill patternType="none"/></fill>',
+    '<fill><patternFill patternType="gray125"/></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE7E5DE"/><bgColor indexed="64"/></patternFill></fill>'
+  ];
+  const xfs = [
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>',
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
+    '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+  ];
+  const fillIx = new Map(), styleIx = new Map();
+  /* チャートの色をそのまま持ち込むためのスタイル */
+  function styleFor(hex, bold, dateFmt){
+    const key = hex + "|" + (bold ? 1 : 0) + "|" + (dateFmt ? 1 : 0);
+    if(styleIx.has(key)) return styleIx.get(key);
+    let fi = fillIx.get(hex);
+    if(fi == null){
+      fi = fills.length;
+      fills.push('<fill><patternFill patternType="solid"><fgColor rgb="FF' +
+        hex.slice(1).toUpperCase() + '"/><bgColor indexed="64"/></patternFill></fill>');
+      fillIx.set(hex, fi);
+    }
+    const ix = xfs.length;
+    xfs.push('<xf numFmtId="' + (dateFmt ? 164 : 0) + '" fontId="' + (bold ? 1 : 0) +
+      '" fillId="' + fi + '" borderId="0" xfId="0" applyFont="1" applyFill="1"' +
+      (dateFmt ? ' applyNumberFormat="1"' : '') + '/>');
+    styleIx.set(key, ix);
+    return ix;
+  }
+
+  const rows = [];
+  let rn = 1;
+  const rowXml = (cells) => '<row r="' + rn + '">' + cells.map((c, i) => {
+    if(c == null) return "";
+    const ref = colRef(i) + rn;
+    if(c.n != null) return '<c r="' + ref + '" s="' + (c.s || 0) + '"><v>' + c.n + '</v></c>';
+    if(c.v === "" && !c.s) return "";
+    return '<c r="' + ref + '" s="' + (c.s || 0) + '" t="inlineStr"><is><t xml:space="preserve">' +
+      xmlEsc(c.v) + '</t></is></c>';
+  }).join("") + '</row>';
+
+  rows.push(rowXml(HEAD.map(h => ({v: h, s: 1}))));
+  rn++;
+
+  for(const item of buildRowList()){
+    if(item.type === "g"){
+      const tint = item.g.color ? mixHex(item.g.color, "#FFFFFF", .26) : "#EFEEE8";
+      const st = styleFor(tint, true);
+      const cells = HEAD.map(() => ({v: "", s: st}));
+      cells[0] = {v: item.g.name + "（" + item.kids.length + "件）", s: st};
+      rows.push(rowXml(cells)); rn++;
+      continue;
+    }
+    const t = item.t, g = groupById(t.gid);
+    const nameStyle = styleFor(mixHex(t.color, "#FFFFFF", .30), false);
+    const cells = [
+      {v: g ? groupPath(g) : "", s: 3},
+      {v: t.milestone ? "マイルストーン" : "タスク", s: 3},
+      {v: t.name, s: nameStyle},
+      {v: t.who || ""},
+      {n: diffD(XL_EPOCH, parseD(t.start)), s: 2},
+      {n: diffD(XL_EPOCH, parseD(t.end)), s: 2},
+      {n: t.milestone ? 0 : diffD(parseD(t.start), parseD(t.end)) + 1},
+      {v: t.milestone ? (REPEAT_LABEL[t.repeat] || "なし") : ""},
+      t.milestone ? {n: (t.count|0) || 1} : {v: ""},
+      {n: t.progress || 0},
+      {v: t.memo || ""}
+    ];
+    rows.push(rowXml(cells)); rn++;
+  }
+
+  const styles =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy/mm/dd"/></numFmts>' +
+    '<fonts count="3">' +
+      '<font><sz val="11"/><color rgb="FF2B2A27"/><name val="Yu Gothic"/></font>' +
+      '<font><b/><sz val="11"/><color rgb="FF2B2A27"/><name val="Yu Gothic"/></font>' +
+      '<font><sz val="10"/><color rgb="FF77736B"/><name val="Yu Gothic"/></font>' +
+    '</fonts>' +
+    '<fills count="' + fills.length + '">' + fills.join("") + '</fills>' +
+    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
+    '<border><left/><right/><top/><bottom style="thin"><color rgb="FFBFBCB2"/></bottom><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="' + xfs.length + '">' + xfs.join("") + '</cellXfs>' +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+    '</styleSheet>';
+
+  const sheet =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<sheetViews><sheetView workbookViewId="0">' +
+    '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
+    '</sheetView></sheetViews>' +
+    '<sheetFormatPr defaultRowHeight="16"/>' +
+    '<cols>' + WIDTH.map((w, i) =>
+      '<col min="' + (i+1) + '" max="' + (i+1) + '" width="' + w + '" customWidth="1"/>').join("") + '</cols>' +
+    '<sheetData>' + rows.join("") + '</sheetData>' +
+    '</worksheet>';
+
+  const files = [
+    {name: "[Content_Types].xml", data:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      '</Types>'},
+    {name: "_rels/.rels", data:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+      '</Relationships>'},
+    {name: "xl/workbook.xml", data:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheets><sheet name="スケジュール" sheetId="1" r:id="rId1"/></sheets></workbook>'},
+    {name: "xl/_rels/workbook.xml.rels", data:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+      '</Relationships>'},
+    {name: "xl/styles.xml", data: styles},
+    {name: "xl/worksheets/sheet1.xml", data: sheet}
+  ];
+
+  const MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const r = await saveBlob(() => zipBlob(files, MIME), safeName(state.name) + ".xlsx",
+                           "Excel ブック", {[MIME]: [".xlsx"]}, "gantt-sheet");
+  if(r !== false) toast("Excel ファイルを書き出しました");
+}
+
+/* ---------- 画像の描画（PNG・印刷共通） ---------- */
+function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+/* 書き出し用の小さな錠前 */
+function drawLock(x, cx, cy, color){
+  x.save();
+  x.strokeStyle = color; x.lineWidth = 1.3;
+  x.strokeRect(cx - 4, cy - 1.5, 8, 7);
+  x.beginPath(); x.arc(cx, cy - 1.5, 2.5, Math.PI, 0); x.stroke();
+  x.restore();
+}
+
+function clipText(x, text, maxW){
+  if(x.measureText(text).width <= maxW) return text;
+  let s = text;
+  while(s.length > 1 && x.measureText(s + "…").width > maxW) s = s.slice(0, -1);
+  return s + "…";
+}
+
+function drawChart(scale, d0, d1){
+  computeRange();
+  const dayW = state.dayW;
+  const rows = buildRowList();
+  const totalAll = diffD(range.start, range.end) + 1;
+  const from = d0 == null ? Math.max(0, diffD(range.start, content.start)) : Math.max(0, d0);
+  const to   = d1 == null ? Math.min(totalAll - 1, diffD(range.start, content.end)) : d1;   // 印刷時は各ページを同じ幅に保つため範囲外まで許す
+  const dstart = addD(range.start, from);
+  const total = to - from + 1;
+
+  const TITLE = 48;
+  const W = LEFT_W + total * dayW;
+  const H = TITLE + HDR_H + rows.length * ROW_H + 10;
+
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(W * scale);
+  cv.height = Math.round(H * scale);
+  const x = cv.getContext("2d");
+  x.scale(scale, scale);
+  x.textBaseline = "middle";
+
+  const F = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic Medium","Noto Sans JP",sans-serif';
+  const C = {
+    paper: cssVar("--paper") || "#F8F8F5",
+    rule: cssVar("--rule") || "#E2E0D8",
+    ruleS: cssVar("--rule-strong") || "#BFBCB2",
+    ink: cssVar("--ink") || "#2B2A27",
+    soft: cssVar("--ink-soft") || "#77736B",
+    red: cssVar("--red") || "#C2554E",
+    grp: cssVar("--group-bg") || "#EFEEE8"
+  };
+
+  x.fillStyle = "#FFFFFF"; x.fillRect(0, 0, W, H);
+
+  /* タイトル */
+  x.fillStyle = C.ink;
+  x.font = "600 17px " + F;
+  x.fillText(clipText(x, state.name || "プロジェクト", W * 0.5), 14, TITLE / 2 - 2);
+  x.fillStyle = C.soft;
+  x.font = "11.5px " + F;
+  x.textAlign = "right";
+  x.fillText(fmtD(dstart) + " 〜 " + fmtD(Math.min(addD(dstart, total-1), range.end)) +
+             "　/　出力 " + fmtD(todayMs()), W - 14, TITLE / 2 - 2);
+  x.textAlign = "left";
+
+  const top = TITLE, bodyTop = top + HDR_H, bodyH = rows.length * ROW_H;
+  const tms = todayMs();
+
+  x.fillStyle = C.paper;
+  x.fillRect(0, top, W, HDR_H + bodyH);
+
+  /* 週末 */
+  for(let k = 0; k < total; k++){
+    const ms = addD(dstart, k), w = dow(ms);
+    if(!isOff(ms)) continue;
+    x.fillStyle = (w === 0 || w === 6) ? "rgba(61,111,168,.06)" : "rgba(194,85,78,.07)";
+    x.fillRect(LEFT_W + k*dayW, bodyTop, dayW, bodyH);
+  }
+
+  /* 工程行の帯 */
+  const grpBg = it => it.g.color ? mixHex(it.g.color, "#EFEEE8", .16) : C.grp;
+  for(let i = 0; i < rows.length; i++){
+    if(rows[i].type === "g"){
+      x.fillStyle = grpBg(rows[i]);
+      x.fillRect(0, bodyTop + i*ROW_H, W, ROW_H);
+    }
+  }
+
+  /* 縦線 */
+  x.lineWidth = 1;
+  for(let k = 0; k <= total; k++){
+    const w = k < total ? dow(addD(dstart, k)) : -1;
+    x.strokeStyle = (w === 1) ? C.ruleS : C.rule;
+    const px = Math.round(LEFT_W + k*dayW) + .5;
+    x.beginPath(); x.moveTo(px, top); x.lineTo(px, bodyTop + bodyH); x.stroke();
+  }
+
+  /* 横線 */
+  for(let i = 0; i <= rows.length; i++){
+    const py = Math.round(bodyTop + i*ROW_H) + .5;
+    x.strokeStyle = ((i < rows.length && rows[i].type === "g") || (i > 0 && rows[i-1].type === "g")) ? C.ruleS : C.rule;
+    x.beginPath(); x.moveTo(0, py); x.lineTo(W, py); x.stroke();
+  }
+
+  /* 今日 */
+  if(tms >= dstart && tms <= addD(dstart, total-1)){
+    x.strokeStyle = C.red; x.globalAlpha = .75;
+    const px = Math.round(LEFT_W + diffD(dstart, tms)*dayW) + .5;
+    x.beginPath(); x.moveTo(px, top); x.lineTo(px, bodyTop + bodyH); x.stroke();
+    x.globalAlpha = 1;
+  }
+
+  /* 過ぎた日付 */
+  if(tms > dstart){
+    const pw = Math.min(diffD(dstart, tms), total) * dayW;
+    if(pw > 0){ x.fillStyle = "rgba(72,68,62,.14)"; x.fillRect(LEFT_W, bodyTop, pw, bodyH); }
+  }
+
+  /* 日付ヘッダー */
+  let i2 = 0;
+  x.font = "11.5px " + F;
+  while(i2 < total){
+    const d = new Date(addD(dstart, i2));
+    const y = d.getUTCFullYear(), mo = d.getUTCMonth();
+    let j = i2;
+    while(j < total){
+      const dd = new Date(addD(dstart, j));
+      if(dd.getUTCFullYear() !== y || dd.getUTCMonth() !== mo) break;
+      j++;
+    }
+    x.strokeStyle = C.ruleS;
+    const lx = Math.round(LEFT_W + i2*dayW) + .5;
+    x.beginPath(); x.moveTo(lx, top); x.lineTo(lx, top + 24); x.stroke();
+    x.fillStyle = C.soft;
+    x.save();
+    x.beginPath(); x.rect(LEFT_W + i2*dayW, top, (j-i2)*dayW, 24); x.clip();
+    x.fillText((mo === 0 || i2 === 0) ? y+"年"+(mo+1)+"月" : (mo+1)+"月", LEFT_W + i2*dayW + 6, top + 12);
+    x.restore();
+    i2 = j;
+  }
+  x.textAlign = "center";
+  for(let k = 0; k < total; k++){
+    const ms = addD(dstart, k), w = dow(ms), dnum = new Date(ms).getUTCDate();
+    const cx = LEFT_W + k*dayW + dayW/2;
+    x.globalAlpha = ms < tms ? .45 : 1;
+    x.fillStyle = (ms === tms || w === 0 || holidayName(ms)) ? C.red : (w === 6 ? "#9a94a8" : C.soft);
+    if(dayW >= 22){
+      x.font = (ms === tms ? "700 " : "") + "10.5px " + F;
+      x.fillText(String(dnum), cx, top + 34);
+      x.font = "9px " + F;
+      x.fillText(WD[w], cx, top + 45);
+    }else if(dayW >= 13){
+      x.font = "10.5px " + F;
+      x.fillText(String(dnum), cx, top + 39);
+    }else if(w === 1 && dayW >= 5){
+      x.font = "10px " + F;
+      x.fillText(String(dnum), cx, top + 39);
+    }
+  }
+  x.globalAlpha = 1;
+  x.textAlign = "left";
+
+  /* 左列 */
+  x.fillStyle = C.paper;
+  x.fillRect(0, top, LEFT_W, HDR_H);
+  for(let i = 0; i < rows.length; i++){
+    const isG = rows[i].type === "g";
+    x.fillStyle = isG ? grpBg(rows[i]) : C.paper;
+    x.fillRect(0, bodyTop + i*ROW_H, LEFT_W, ROW_H);
+    if(isG && rows[i].g.color){
+      x.fillStyle = rows[i].g.color;
+      x.fillRect(0, bodyTop + i*ROW_H, 4, ROW_H);
+    }
+  }
+  for(let i = 1; i < rows.length; i++){
+    const py = Math.round(bodyTop + i*ROW_H) + .5;
+    x.strokeStyle = (rows[i].type === "g" || rows[i-1].type === "g") ? C.ruleS : C.rule;
+    x.beginPath(); x.moveTo(0, py); x.lineTo(LEFT_W, py); x.stroke();
+  }
+  x.fillStyle = C.soft;
+  x.font = "11.5px " + F;
+  x.fillText("工程 / タスク", 12, top + HDR_H - 12);
+  x.fillText("担当", LEFT_W - 76, top + HDR_H - 12);
+  x.strokeStyle = C.ruleS;
+  x.beginPath(); x.moveTo(LEFT_W - .5, top); x.lineTo(LEFT_W - .5, bodyTop + bodyH); x.stroke();
+  x.beginPath(); x.moveTo(0, bodyTop - .5); x.lineTo(W, bodyTop - .5); x.stroke();
+
+  /* 左列の文字 */
+  rows.forEach((item, i) => {
+    const cy = bodyTop + i*ROW_H + ROW_H/2;
+    const ind = (item.depth || 0) * 16;
+    if(item.type === "g"){
+      let gx = 14 + ind;
+      if(groupLocked(item.g)){ drawLock(x, gx + 5, cy, C.soft); gx += 15; }
+      x.fillStyle = C.ink;
+      x.font = "600 12.5px " + F;
+      x.fillText(clipText(x, item.g.name, LEFT_W - 60 - gx), gx, cy);
+      x.fillStyle = C.soft;
+      x.font = "11px " + F;
+      x.textAlign = "right";
+      x.fillText(item.kids.length + "件", LEFT_W - 10, cy);
+      x.textAlign = "left";
+    }else{
+      const t = item.t;
+      if(t.milestone && t.goal){
+        x.strokeStyle = t.color; x.fillStyle = t.color;
+        x.lineWidth = 1.6;
+        x.beginPath(); x.moveTo(22 + ind, cy - 6); x.lineTo(22 + ind, cy + 6); x.stroke();
+        x.lineWidth = 1.3;
+        x.beginPath(); x.rect(23 + ind, cy - 6, 8, 6);
+        if((t.done|0) >= 1) x.fill(); else x.stroke();
+        x.lineWidth = 1;
+      }else if(t.milestone){
+        x.save(); x.translate(25.5 + ind, cy); x.rotate(Math.PI/4);
+        x.fillStyle = (t.done|0) >= ((t.count|0)||1) ? t.color : "#FFFFFF";
+        x.fillRect(-4.5, -4.5, 9, 9);
+        x.strokeStyle = t.color; x.lineWidth = 1.4; x.strokeRect(-4.5, -4.5, 9, 9);
+        x.lineWidth = 1; x.restore();
+      }else{
+        x.fillStyle = t.color;
+        x.fillRect(24 + ind, cy - 8, 3, 16);
+      }
+      x.fillStyle = C.ink;
+      x.font = "12.5px " + F;
+      let nx = (t.milestone ? 37 : 34) + ind;
+      if(isLocked(t)){ drawLock(x, nx + 5, cy, C.soft); nx += 15; }
+      x.fillText(clipText(x, (t.memo ? "✎ " : "") + t.name, LEFT_W - 82 - nx), nx, cy);
+      if(t.who){
+        x.fillStyle = C.soft;
+        x.font = "11.5px " + F;
+        x.fillText(clipText(x, t.who, 68), LEFT_W - 76, cy);
+      }
+    }
+  });
+
+  /* タイムライン（範囲外にはみ出す分は切り取る） */
+  x.save();
+  x.beginPath(); x.rect(LEFT_W, bodyTop, total*dayW, bodyH); x.clip();
+
+  const drawItem = (t, i) => {
+    const cy = bodyTop + i*ROW_H + ROW_H/2;
+    if(t.milestone){
+      const ds = msDates(t), n = ds.length, r = 7;
+      const gapPx = n < 2 ? Infinity : diffD(ds[0], ds[1]) * dayW;
+      x.font = "600 11px " + F;
+      const showNums = gapPx >= 22;
+      const showName = gapPx >= x.measureText(t.name).width + 26;
+      ds.forEach((dms, k) => {
+        const cxp = LEFT_W + diffD(dstart, dms)*dayW + dayW/2;
+        if(t.goal){
+          x.strokeStyle = t.color; x.fillStyle = t.color; x.lineWidth = 2;
+          x.beginPath(); x.moveTo(cxp - 5, cy - 8); x.lineTo(cxp - 5, cy + 8); x.stroke();
+          x.lineWidth = 1.6;
+          x.beginPath(); x.rect(cxp - 4, cy - 8, 12, 8);
+          if((t.done|0) >= 1) x.fill(); else x.stroke();
+          x.lineWidth = 1;
+        }else{
+          x.beginPath();
+          x.moveTo(cxp, cy - r); x.lineTo(cxp + r, cy); x.lineTo(cxp, cy + r); x.lineTo(cxp - r, cy);
+          x.closePath();
+          x.fillStyle = k < (t.done|0) ? t.color : "#FFFFFF";
+          x.fill();
+          x.strokeStyle = t.color; x.lineWidth = 1.6; x.stroke(); x.lineWidth = 1;
+        }
+        let lbl;
+        if(t.goal && k === 0) lbl = t.name + "　" + countdownShort(dms);
+        else lbl = k === 0
+          ? (showName ? (n > 1 ? t.name + " " + circled(1) : t.name)
+                      : (showNums ? circled(1) : ""))
+          : (showNums ? circled(k+1) : "");
+        if(lbl){
+          x.fillStyle = k === 0 ? C.ink : C.soft;
+          x.font = "600 11px " + F;
+          x.fillText(lbl, cxp + (t.goal ? 14 : r + 6), cy);
+        }
+      });
+      return;
+    }
+
+    const s = parseD(t.start), e = parseD(t.end);
+    const bx = LEFT_W + diffD(dstart, s)*dayW;
+    const bw = Math.max(dayW, (diffD(s, e) + 1) * dayW);
+    const by = bodyTop + i*ROW_H + 5;
+    x.fillStyle = t.color;
+    x.fillRect(bx, by, bw, 20);
+    if(t.progress){
+      x.fillStyle = "rgba(0,0,0,.2)";
+      x.fillRect(bx, by, bw * t.progress/100, 20);
+    }
+    x.strokeStyle = "rgba(0,0,0,.3)";
+    if(isLocked(t)){ x.setLineDash([4, 3]); x.strokeStyle = "rgba(0,0,0,.45)"; }
+    x.strokeRect(bx + .5, by + .5, bw - 1, 19);
+    x.setLineDash([]);
+    x.font = "11px " + F;
+    if(bw >= 56){
+      x.fillStyle = textOn(t.color);
+      x.save();
+      x.beginPath(); x.rect(bx, by, bw, 20); x.clip();
+      const lx = Math.max(bx + 6, LEFT_W + 6);
+      if(bx + bw - lx > 24) x.fillText(clipText(x, t.name, bx + bw - lx - 6), lx, by + 10);
+      x.restore();
+    }else{
+      x.fillStyle = C.soft;
+      x.fillText(t.name, bx + bw + 6, by + 10);
+    }
+  };
+
+  rows.forEach((item, i) => {
+    const cy = bodyTop + i*ROW_H + ROW_H/2;
+    if(item.type === "g"){
+      if(item.g.stacked && item.kids.length){ item.kids.forEach(t => drawItem(t, i)); return; }
+      const sp = groupSpan(item.kids);
+      if(!sp) return;
+      const bx = LEFT_W + diffD(dstart, sp.s)*dayW;
+      const bw = Math.max(dayW, (diffD(sp.s, sp.e) + 1) * dayW);
+      const by = bodyTop + i*ROW_H + 12;
+      const gc = item.g.color || "#5C5852";
+      x.fillStyle = gc;
+      x.fillRect(bx, by, bw, 8);
+      x.fillStyle = "rgba(255,255,255,.42)";
+      x.fillRect(bx + bw*sp.pg/100, by, bw*(100-sp.pg)/100, 8);
+      x.fillStyle = gc;
+      x.beginPath(); x.moveTo(bx, by+8); x.lineTo(bx+8, by+8); x.lineTo(bx, by+13); x.closePath(); x.fill();
+      x.beginPath(); x.moveTo(bx+bw, by+8); x.lineTo(bx+bw-8, by+8); x.lineTo(bx+bw, by+13); x.closePath(); x.fill();
+      x.fillStyle = C.soft;
+      x.font = "10.5px " + F;
+      x.fillText(sp.pg + "%・" + (diffD(sp.s, sp.e)+1) + "日", bx + bw + 8, cy);
+      return;
+    }
+    drawItem(item.t, i);
+  });
+  x.restore();
+
+  x.strokeStyle = C.ruleS;
+  x.strokeRect(.5, top + .5, W - 1, HDR_H + bodyH - 1);
+  return cv;
+}
+
+async function exportPNG(){
+  let cv = null;
+  const makeBlob = () => {
+    computeRange();
+    const wide = LEFT_W + (diffD(content.start, content.end) + 1) * state.dayW;
+    cv = drawChart(wide > 16000 ? 1 : 2);
+    return new Promise(res => cv.toBlob(res, "image/png"));
+  };
+  const r = await saveBlob(makeBlob, safeName(state.name) + ".png", "PNG画像",
+                           {"image/png": [".png"]}, "gantt-image");
+  if(r === false) return;
+  toast("PNG を書き出しました" + (cv ? "（" + cv.width + "×" + cv.height + "px）" : ""));
+}
+
+/* 印刷: 期間を横方向に分割して、各ページに左のタスク列を付ける */
+const PRINT_PAGE_W = 1000;   // A4横（余白 8mm）の実効幅にほぼ相当
+function buildPrintPages(){
+  computeRange();
+  const total = diffD(range.start, range.end) + 1;
+  const per = Math.max(7, Math.floor((PRINT_PAGE_W - LEFT_W) / state.dayW));
+
+  /* 空白のページが出ないよう、実際にタスクがある範囲まで切り詰める */
+  let first = Math.max(0, diffD(range.start, content.start));
+  let last = Math.min(total - 1, diffD(range.start, content.end));
+  if(state.tasks.length){
+    const si = state.tasks.map(t => diffD(range.start, parseD(t.start)));
+    const ei = state.tasks.map(t => diffD(range.start, parseD(t.end)));
+    first = Math.max(0, Math.min.apply(null, si) - 2);
+    last  = Math.min(total - 1, Math.max.apply(null, ei) + 2);
+  }
+
+  const area = $("printArea");
+  area.replaceChildren();
+  const imgs = [];
+  for(let d0 = first; d0 <= last; d0 += per){
+    const cv = drawChart(2, d0, d0 + per - 1);
+    const pg = document.createElement("div");
+    pg.className = "pg";
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = cv.toDataURL("image/png");
+    pg.appendChild(img);
+    area.appendChild(pg);
+    imgs.push(img);
+  }
+  return Promise.all(imgs.map(i => i.complete ? Promise.resolve()
+    : new Promise(r => { i.onload = r; i.onerror = r; })));
+}
+
+function doPrint(){
+  buildPrintPages().then(() => setTimeout(() => window.print(), 120));
+}
+window.addEventListener("afterprint", () => $("printArea").replaceChildren());
+
+/* ======================= 元に戻す / やり直す ======================= */
+const hist = {stack: [], idx: -1, timer: null, lock: false};
+
+function snapshot(){
+  return JSON.stringify({
+    name: state.name,
+    unCollapsed: !!state.unCollapsed,
+    lockAll: !!state.lockAll,
+    leftW: LEFT_W,
+    selId: state.selId, selGid: state.selGid,
+    groups: state.groups.map(g => Object.assign({}, g)),
+    tasks: state.tasks.map(t => Object.assign({}, t))
+  });
+}
+function applySnapshot(str){
+  const d = JSON.parse(str);
+  state.name = d.name;
+  state.unCollapsed = !!d.unCollapsed;
+  state.lockAll = !!d.lockAll;
+  setLeftW(d.leftW || 268, true);
+  state.groups = d.groups;
+  normalizeGroups();
+  state.tasks = d.tasks;
+  state.selId = d.selId;
+  state.selGid = d.selGid || null;
+  $("projName").value = state.name;
+  render();
+  select(state.selId);
+}
+function histInit(){
+  clearTimeout(hist.timer); hist.timer = null;
+  hist.stack = [snapshot()];
+  hist.idx = 0;
+  updateHistButtons();
+}
+function histPush(){
+  clearTimeout(hist.timer); hist.timer = null;
+  if(hist.lock) return;
+  const s2 = snapshot();
+  if(s2 === hist.stack[hist.idx]) return;
+  hist.stack.splice(hist.idx + 1);
+  hist.stack.push(s2);
+  if(hist.stack.length > 120) hist.stack.shift();
+  hist.idx = hist.stack.length - 1;
+  updateHistButtons();
+}
+function histQueue(){
+  if(hist.lock) return;
+  clearTimeout(hist.timer);
+  hist.timer = setTimeout(histPush, 450);
+}
+function updateHistButtons(){
+  const u = $("bUndo"), r = $("bRedo");
+  if(u) u.disabled = hist.idx <= 0;
+  if(r) r.disabled = hist.idx >= hist.stack.length - 1;
+}
+function undo(){
+  histPush();
+  if(hist.idx <= 0){ toast("これ以上戻せません"); return; }
+  hist.idx--;
+  hist.lock = true;
+  applySnapshot(hist.stack[hist.idx]);
+  markDirty();
+  hist.lock = false;
+  updateHistButtons();
+}
+function redo(){
+  if(hist.idx >= hist.stack.length - 1){ toast("やり直す操作はありません"); return; }
+  hist.idx++;
+  hist.lock = true;
+  applySnapshot(hist.stack[hist.idx]);
+  markDirty();
+  hist.lock = false;
+  updateHistButtons();
+}
+
+/* ======================= 自動バックアップ ======================= */
+const LS_KEY = "gantt-web-autosave-v2";
+let lsOK = true;
+try{ localStorage.setItem("__gtest", "1"); localStorage.removeItem("__gtest"); }
+catch(err){ lsOK = false; }
+
+let bkTimer = null;
+function queueBackup(){
+  if(!lsOK) return;
+  clearTimeout(bkTimer);
+  bkTimer = setTimeout(backupNow, 500);
+}
+function backupNow(){
+  if(!lsOK) return;
+  try{ localStorage.setItem(LS_KEY, toJSON()); }
+  catch(err){ lsOK = false; $("warn").textContent = "自動バックアップを保存できません"; }
+}
+function restoreBackup(){
+  if(!lsOK) return false;
+  let raw = null;
+  try{ raw = localStorage.getItem(LS_KEY); }catch(err){ return false; }
+  if(!raw) return false;
+  return load(raw, true);
+}
+function clearBackup(){
+  if(!lsOK) return;
+  try{ localStorage.removeItem(LS_KEY); }catch(err){}
+}
+
+/* ======================= イベント ======================= */
+$("projName").addEventListener("input", e => { state.name = e.target.value; markDirty(); });
+$("bUndo").addEventListener("click", undo);
+$("bRedo").addEventListener("click", redo);
+$("bAdd").addEventListener("click", () => addItem(null, false));
+$("bAddM").addEventListener("click", () => addItem(null, true));
+$("bAddG").addEventListener("click", addGroup);
+$("bToday").addEventListener("click", () => scrollToDate(todayMs()));
+$("bFit").addEventListener("click", zoomToFit);
+$("bFold").addEventListener("click", () => {
+  const anyOpen = state.groups.some(g => !g.collapsed);
+  foldAll(anyOpen);
+  $("bFold").textContent = anyOpen ? "展開する" : "折りたたむ";
+});
+let zoomAnchor = null;
+$("zoom").addEventListener("pointerdown", () => { zoomAnchor = anchorMs(); });
+$("zoom").addEventListener("input", e => {
+  if(zoomAnchor == null) zoomAnchor = anchorMs();
+  setZoom(+e.target.value, zoomAnchor);
+});
+$("zoom").addEventListener("change", () => { zoomAnchor = null; });
+$("zoom").addEventListener("blur", () => { zoomAnchor = null; });
+$("bOpen").addEventListener("click", async () => {
+  if(!CAN_PICK){ $("file").click(); return; }
+  let h;
+  try{
+    [h] = await window.showOpenFilePicker({
+      id: "gantt-project", multiple: false,
+      types: [{description: "ガントチャート プロジェクト", accept: {"application/json": [".json"]}}]
+    });
+  }catch(err){
+    if(err && err.name === "AbortError") return;
+    $("file").click(); return;
+  }
+  const f = await h.getFile();
+  if(load(await f.text())){ fileHandle = h; setFileLabel(); }
+});
+$("file").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if(f) f.text().then(t => { if(load(t)){ fileHandle = null; setFileLabel(); } });
+  e.target.value = "";
+});
+
+/* メニュー */
+const menu = $("menu");
+$("bMenu").addEventListener("click", e => {
+  e.stopPropagation();
+  const open = !menu.classList.contains("on");
+  menu.classList.toggle("on", open);
+  if(!open) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  menu.style.top = (r.bottom + 6) + "px";
+  menu.style.left = "auto";
+  menu.style.right = Math.max(8, innerWidth - r.right) + "px";
+});
+addEventListener("resize", () => menu.classList.remove("on"));
+document.addEventListener("click", () => { menu.classList.remove("on"); closeGroupPalette(); });
+menu.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if(!b) return;
+  menu.classList.remove("on");
+  const a = b.dataset.a;
+  if(a === "undo") undo();
+  else if(a === "redo") redo();
+  else if(a === "save") save(false);
+  else if(a === "saveas") save(true);
+  else if(a === "png") exportPNG();
+  else if(a === "xlsx") exportXLSX();
+  else if(a === "csv") exportCSV();
+  else if(a === "print") doPrint();
+  else if(a === "new"){
+    if(state.dirty && !confirm("ファイルに保存していない変更があります。新規プロジェクトを作成しますか？")) return;
+    state.name = "新規プロジェクト"; state.groups = []; state.tasks = []; state.unCollapsed = false;
+    $("projName").value = state.name;
+    clearBackup(); fileHandle = null; setFileLabel();
+    markDirty(false); render(); select(null); histInit();
+  }
+  else if(a === "sample"){
+    if(state.dirty && !confirm("ファイルに保存していない変更があります。サンプルを読み込みますか？")) return;
+    sample(); $("projName").value = state.name; fileHandle = null; setFileLabel();
+    markDirty(false); render(); select(null); histInit();
+    requestAnimationFrame(zoomToFit);
+  }
+});
+
+/* インスペクター */
+$("iName").addEventListener("input", e => {
+  const t = taskById(state.selId); if(!t) return;
+  t.name = e.target.value; markDirty();
+  const row = document.querySelector('.row[data-id="'+t.id+'"]');
+  if(!row) return;
+  const inp = row.querySelector(".i-name"); if(inp) inp.value = t.name;
+  const lb = row.querySelector(".lb"); if(lb) lb.textContent = t.name;
+  const ol = row.querySelector(".outlb"); if(ol) ol.textContent = t.name;
+});
+$("iWho").addEventListener("input", e => {
+  const t = taskById(state.selId); if(!t) return;
+  t.who = e.target.value; markDirty();
+  const inp = document.querySelector('.row[data-id="'+t.id+'"] .i-who');
+  if(inp) inp.value = t.who;
+});
+$("iGroup").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  if((e.target.value || null) === (t.gid || null)) return;
+  t.gid = e.target.value || null;
+  const g = groupById(t.gid);
+  if(g && g.collapsed) g.collapsed = false;
+  markDirty(); render(); select(t.id);
+});
+$("iStart").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t || !e.target.value) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  if(e.target.value === t.start) return;
+  t.start = e.target.value;
+  if(parseD(t.end) < parseD(t.start)) t.end = t.start;
+  syncMilestone(t);
+  markDirty(); render(); select(t.id);
+});
+$("iMs").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  if(!!t.milestone === e.target.checked) return;
+  t.milestone = e.target.checked;
+  if(t.milestone){
+    if(!t.repeat) t.repeat = "none";
+    if(!t.count) t.count = 1;
+    if(t.done == null) t.done = (t.progress|0) >= 100 ? 1 : 0;
+    syncMilestone(t);
+  }else{
+    if(t.end === t.start) t.end = fmtD(addD(parseD(t.start), 2));
+  }
+  markDirty(); render(); select(t.id);
+});
+$("iGoal").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  if(!!t.goal === e.target.checked) return;
+  t.goal = e.target.checked;
+  if(t.goal){ t.repeat = "none"; t.count = 1; }
+  syncMilestone(t); markDirty(); render(); paintSelection();
+});
+$("iRep").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  if((t.repeat || "none") === e.target.value) return;
+  t.repeat = e.target.value;
+  if(t.repeat === "none") t.count = 1;
+  else if(((t.count|0) || 1) < 2) t.count = 3;
+  syncMilestone(t); markDirty(); render(); select(t.id);
+});
+$("iCount").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  const v = Math.max(1, Math.min(60, +e.target.value || 1));
+  if(v === ((t.count|0) || 1)) return;
+  t.count = v;
+  syncMilestone(t); markDirty(); render(); select(t.id);
+});
+$("iDoneN").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  const v = Math.max(0, Math.min((t.count|0) || 1, +e.target.value || 0));
+  if(v === (t.done|0)) return;
+  t.done = v;
+  syncMilestone(t); markDirty(); render(); select(t.id);
+});
+$("iDone").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  const v = e.target.checked ? 1 : 0;
+  if(v === (t.done|0)) return;
+  t.done = v;
+  syncMilestone(t); markDirty(); render(); select(t.id);
+});
+$("iEnd").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t || !e.target.value) return;
+  if(isLocked(t)){ syncInspector(); lockedNotice(); return; }
+  if(e.target.value === t.end) return;
+  t.end = e.target.value;
+  if(parseD(t.end) < parseD(t.start)) t.start = t.end;
+  markDirty(); render(); select(t.id);
+});
+$("iPg").addEventListener("input", e => {
+  const t = taskById(state.selId); if(!t) return;
+  t.progress = +e.target.value;
+  $("pgVal").textContent = t.progress + "%";
+  const fill = document.querySelector('.row[data-id="'+t.id+'"] .fill');
+  if(fill) fill.style.width = t.progress + "%";
+  markDirty();
+});
+function updateMemoMark(t){
+  const row = document.querySelector('.row[data-id="'+t.id+'"]');
+  if(!row) return;
+  const cell = row.querySelector(".cell");
+  const bar = row.querySelector(".bar"), shape = bar;   // 菱形の吹き出しは日付入りなので触らない
+  let mk = bar ? bar.querySelector(".mk") : null, dot = cell.querySelector(".memo-dot");
+  if(t.memo){
+    if(bar && !mk){ mk = document.createElement("div"); mk.className = "mk"; bar.appendChild(mk); }
+    if(mk){
+      mk.style.borderColor = "transparent " + textOn(t.color) + " transparent transparent";
+      mk.style.opacity = ".65";
+    }
+    if(shape) shape.title = t.memo;
+    if(!dot){
+      dot = document.createElement("div");
+      dot.className = "memo-dot"; dot.textContent = "✎";
+      cell.insertBefore(dot, cell.querySelector(".i-who"));
+    }
+    dot.title = t.memo;
+  }else{
+    if(mk) mk.remove();
+    if(dot) dot.remove();
+    if(shape) shape.removeAttribute("title");
+  }
+}
+$("iMemo").addEventListener("input", e => {
+  const t = taskById(state.selId); if(!t) return;
+  t.memo = e.target.value;
+  markDirty();
+  updateMemoMark(t);
+});
+$("bUp").addEventListener("click", () => moveTask(-1));
+$("bDown").addEventListener("click", () => moveTask(1));
+$("bDup").addEventListener("click", () => {
+  const t = taskById(state.selId); if(!t) return;
+  const c = Object.assign({}, t, {id: nid(), name: t.name + " のコピー"});
+  state.tasks.splice(state.tasks.indexOf(t) + 1, 0, c);
+  markDirty(); render(); select(c.id);
+});
+$("bDel").addEventListener("click", () => {
+  const t = taskById(state.selId); if(!t) return;
+  if(isLocked(t)){ lockedNotice(); return; }
+  state.tasks.splice(state.tasks.indexOf(t), 1);
+  markDirty(); render(); select(null);
+});
+
+PALETTE.forEach(c => {
+  const b = document.createElement("button");
+  b.dataset.c = c; b.style.background = c; b.title = c;
+  b.addEventListener("click", () => {
+    const t = taskById(state.selId); if(!t || t.color === c) return;
+    t.color = c; markDirty(); render(); select(t.id);
+  });
+  $("iSw").appendChild(b);
+});
+
+PALETTE.forEach(c => {
+  const b = document.createElement("button");
+  b.dataset.c = c; b.style.background = c; b.title = c;
+  b.addEventListener("click", () => setGroupColor(c));
+  $("gpopSw").appendChild(b);
+});
+
+/* 工程を選んだときのパネル */
+function selectedGroup(){ return state.selGid ? groupById(state.selGid) : null; }
+PALETTE.forEach(c => {
+  const b = document.createElement("button");
+  b.dataset.c = c; b.style.background = c; b.title = c;
+  b.addEventListener("click", () => {
+    const g = selectedGroup(); if(!g || g.color === c) return;
+    g.color = c; markDirty(); render(); paintSelection();
+  });
+  $("gSw").appendChild(b);
+});
+$("gNone").addEventListener("click", () => {
+  const g = selectedGroup(); if(!g || g.color == null) return;
+  g.color = null; markDirty(); render(); paintSelection();
+});
+$("gName").addEventListener("input", e => {
+  const g = selectedGroup(); if(!g) return;
+  g.name = e.target.value; markDirty(); refreshGroupSelect();
+  const inp = document.querySelector('.row[data-gid="' + g.id + '"] .g-name');
+  if(inp && inp.tagName === "INPUT") inp.value = g.name;
+});
+$("iLock").addEventListener("change", e => {
+  const t = taskById(state.selId); if(!t) return;
+  t.locked = e.target.checked;
+  markDirty(); render(); paintSelection();
+});
+$("gLock").addEventListener("change", e => {
+  const g = selectedGroup(); if(!g) return;
+  g.locked = e.target.checked;
+  markDirty(); render(); paintSelection();
+});
+$("bLockAll").addEventListener("click", () => {
+  state.lockAll = !state.lockAll;
+  markDirty(); render(); paintSelection();
+  toast(state.lockAll ? "全体をロックしました" : "全体ロックを解除しました");
+});
+$("gStack").addEventListener("change", e => {
+  const g = selectedGroup(); if(!g) return;
+  g.stacked = e.target.checked;
+  if(g.stacked) g.collapsed = false;
+  markDirty(); render(); paintSelection();
+});
+$("gSub").addEventListener("click", () => {
+  const g = selectedGroup();
+  if(g && !g.pid) addGroup(g.id);
+});
+$("gUp").addEventListener("click", () => { const g = selectedGroup(); if(g) moveGroup(g, -1); });
+$("gDown").addEventListener("click", () => { const g = selectedGroup(); if(g) moveGroup(g, 1); });
+$("gDel").addEventListener("click", () => { const g = selectedGroup(); if(g) delGroup(g); });
+$("gpop").addEventListener("click", e => e.stopPropagation());
+$("gpopNone").addEventListener("click", () => setGroupColor(null));
+
+/* キーボード */
+document.addEventListener("keydown", e => {
+  const ae = document.activeElement;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
+  if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z"){
+    e.preventDefault(); e.shiftKey ? redo() : undo(); return;
+  }
+  if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y"){ e.preventDefault(); redo(); return; }
+  if((e.metaKey || e.ctrlKey) && e.key === "s"){ e.preventDefault(); save(false); return; }
+  if((e.metaKey || e.ctrlKey) && e.key === "o"){ e.preventDefault(); $("file").click(); return; }
+  if((e.metaKey || e.ctrlKey) && e.key === "p"){ e.preventDefault(); doPrint(); return; }
+  if(typing){ if(e.key === "Escape") ae.blur(); return; }
+  if(e.key === "Escape"){
+    menu.classList.remove("on"); closeGroupPalette();
+    state.selGid = null; select(null); return;
+  }
+  if(e.key === "Backspace" || e.key === "Delete"){
+    const g = state.selGid ? groupById(state.selGid) : null;
+    if(g){ e.preventDefault(); delGroup(g); return; }
+    if(state.selId){ e.preventDefault(); $("bDel").click(); return; }
+    return;
+  }
+  if(!state.selId) return;
+  if(e.key === "ArrowLeft"){ e.preventDefault(); nudge(-1, e.shiftKey); }
+  if(e.key === "ArrowRight"){ e.preventDefault(); nudge(1, e.shiftKey); }
+});
+
+/* ホイールで拡大縮小。左のタスク名の列の上では従来どおり縦スクロールする */
+let wheelAcc = 0, wheelX = 0, wheelRaf = 0;
+scroller.addEventListener("wheel", e => {
+  const rect = scroller.getBoundingClientRect();
+  if(e.shiftKey || (e.clientX - rect.left) < LEFT_W) return;
+  if(Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // 横ホイール・横スワイプは横移動
+  e.preventDefault();
+  wheelAcc += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+  wheelX = e.clientX;
+  if(!wheelRaf) wheelRaf = requestAnimationFrame(applyWheelZoom);
+}, {passive: false});
+
+function applyWheelZoom(){
+  wheelRaf = 0;
+  const acc = wheelAcc; wheelAcc = 0;
+  if(!acc) return;
+  const rect = scroller.getBoundingClientRect();
+  const px = Math.max(wheelX - rect.left, LEFT_W);
+  const ms = range.start + (scroller.scrollLeft + px - LEFT_W) / state.dayW * DAY;
+  let w = Math.round(state.dayW * Math.exp(-acc * 0.0018));
+  if(w === state.dayW) w = state.dayW + (acc < 0 ? 1 : -1);
+  w = Math.max(8, Math.min(56, w));
+  if(w === state.dayW) return;
+  setZoom(w, ms, px);
+}
+
+/* ドロップ */
+const dropEl = $("drop");
+let dragDepth = 0;
+window.addEventListener("dragenter", e => {
+  if(!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+  dragDepth++; dropEl.classList.add("on");
+});
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("dragleave", () => { if(--dragDepth <= 0){ dragDepth = 0; dropEl.classList.remove("on"); } });
+window.addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; dropEl.classList.remove("on");
+  const item = e.dataTransfer.items && e.dataTransfer.items[0];
+  let handle = null;
+  if(item && typeof item.getAsFileSystemHandle === "function"){
+    try{ handle = await item.getAsFileSystemHandle(); }catch(err){}
+  }
+  const f = e.dataTransfer.files[0];
+  if(!f) return;
+  if(load(await f.text())){
+    fileHandle = (handle && handle.kind === "file") ? handle : null;
+    setFileLabel();
+  }
+});
+
+window.addEventListener("beforeunload", e => {
+  backupNow();
+  if(state.dirty){ e.preventDefault(); e.returnValue = ""; }
+});
+document.addEventListener("visibilitychange", () => { if(document.hidden) backupNow(); });
+
+/* ======================= 起動 ======================= */
+$("verLine").textContent = "Gantchart v" + APP_VERSION +
+  (matchMedia("(display-mode: standalone)").matches ? "（アプリ）" : "");
+setFileLabel();
+if(!CAN_PICK) $("bMenu").title = "この環境では保存先を選べないため、ダウンロードフォルダに書き出されます";
+if(!lsOK) $("warn").textContent = "自動バックアップが使えません（ファイル保存をこまめに）";
+
+const restored = restoreBackup();
+if(!restored) sample();
+$("projName").value = state.name;
+render();
+markDirty(false);
+histInit();
+requestAnimationFrame(zoomToFit);
+if(restored) toast("前回の続きを復元しました");
+
+
+/* ======================= PWA ======================= */
+(function(){
+  if(!("serviceWorker" in navigator)) return;
+  if(location.protocol === "file:") return;      // ローカルで直接開いたときは何もしない
+
+  let waiting = null;
+  const bar = $("updBar");
+  const show = w => { waiting = w; bar.classList.add("on"); };
+
+  $("updNow").addEventListener("click", () => {
+    if(state.dirty && !confirm("ファイルに保存していない変更があります。更新して再読み込みしますか？")) return;
+    bar.classList.remove("on");
+    if(waiting) waiting.postMessage({type: "SKIP_WAITING"});
+    else location.reload();
+  });
+  $("updLater").addEventListener("click", () => bar.classList.remove("on"));
+
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if(reloading) return;
+    reloading = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker.register("./sw.js").then(reg => {
+    if(reg.waiting && navigator.serviceWorker.controller) show(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const w = reg.installing;
+      if(!w) return;
+      w.addEventListener("statechange", () => {
+        if(w.state === "installed" && navigator.serviceWorker.controller) show(w);
+      });
+    });
+    /* 戻ってきたときに更新を見にいく */
+    document.addEventListener("visibilitychange", () => {
+      if(!document.hidden) reg.update().catch(() => {});
+    });
+  }).catch(() => {});
+
+  /* プロジェクトファイルをこのアプリで開いたとき */
+  try{
+    if("launchQueue" in window && "files" in LaunchParams.prototype){
+      launchQueue.setConsumer(async params => {
+        if(!params || !params.files || !params.files.length) return;
+        const h = params.files[0];
+        const f = await h.getFile();
+        if(load(await f.text())){ fileHandle = h; setFileLabel(); }
+      });
+    }
+  }catch(err){}
+})();
+</script>
+</body>
+</html>
