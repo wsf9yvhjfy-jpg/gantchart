@@ -17,11 +17,14 @@
            一度選んだファイルへの上書き保存
     2.0.0  PWA 版。GitHub Pages に置いてアプリとしてインストールできる。
            オフライン動作、更新の通知、プロジェクトファイルの関連付け
+    2.1.0  「使い方」パネルとバージョン更新ボタン、
+           iPad のピンチ操作をチャート部分の拡大縮小に限定、
+           専用拡張子 .gantt
 -->
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Gantchart</title>
 <meta name="description" content="制作進行表のためのガントチャート。工程・マイルストーン・ゴールまでの残り日数を管理します。">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -62,7 +65,8 @@ input,button,select,textarea{font-family:inherit;font-size:inherit;color:inherit
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 
-#app{display:flex;flex-direction:column;height:100vh}
+html,body{touch-action:manipulation;overscroll-behavior:none}
+#app{display:flex;flex-direction:column;height:100vh;height:100dvh}
 
 /* ---------- toolbar ---------- */
 #toolbar{
@@ -119,7 +123,8 @@ button{cursor:pointer}
 
 /* ---------- chart ---------- */
 #scroller{flex:1 1 auto;overflow:auto;position:relative;background:var(--paper);
-  touch-action:manipulation;-webkit-overflow-scrolling:touch}
+  /* pan-x pan-y: 1本指のスクロールは残し、2本指のつまみは自前で拾う */
+  touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 #grid{position:relative;min-width:100%}
 
 .hdr{display:flex;position:sticky;top:0;z-index:5;height:var(--hdr-h)}
@@ -316,6 +321,42 @@ button{cursor:pointer}
 #updBar button:hover{background:rgba(255,255,255,.15)}
 #updBar .later{border-color:transparent;opacity:.65}
 
+/* ---------- 使い方 ---------- */
+#helpWrap{position:fixed;inset:0;z-index:95;display:none;background:rgba(43,42,39,.42)}
+#helpWrap.on{display:block}
+#help{position:absolute;right:0;top:0;bottom:0;width:min(520px, 92vw);
+  background:var(--paper-2);border-left:1px solid var(--rule-strong);
+  box-shadow:-8px 0 30px rgba(0,0,0,.14);display:flex;flex-direction:column}
+#helpHead{flex:0 0 auto;display:flex;align-items:center;gap:10px;
+  padding:14px 16px;border-bottom:1px solid var(--rule-strong)}
+#helpHead h2{margin:0;font-size:15px;font-weight:600;flex:1}
+#helpClose{border:1px solid var(--rule-strong);background:var(--paper-2);
+  width:28px;height:28px;border-radius:3px;font-size:14px;line-height:1;padding:0}
+#helpClose:hover{background:var(--blue-pale);border-color:var(--blue)}
+#helpBody{flex:1 1 auto;overflow-y:auto;padding:4px 18px 18px;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#helpBody h3{font-size:13px;font-weight:600;margin:20px 0 8px;padding-bottom:5px;
+  border-bottom:1px solid var(--rule)}
+#helpBody h3:first-child{margin-top:14px}
+#helpBody p{margin:7px 0;line-height:1.75;color:var(--ink)}
+#helpBody .note{color:var(--ink-soft);font-size:12px;line-height:1.7}
+#helpBody dl{margin:6px 0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px;align-items:baseline}
+#helpBody dt{color:var(--ink-soft);white-space:nowrap;font-size:12px}
+#helpBody dd{margin:0;line-height:1.6}
+#helpBody kbd{display:inline-block;border:1px solid var(--rule-strong);border-bottom-width:2px;
+  border-radius:3px;padding:1px 5px;font-size:11px;font-family:inherit;background:var(--paper);
+  white-space:nowrap}
+#helpFoot{flex:0 0 auto;border-top:1px solid var(--rule-strong);padding:13px 18px;
+  background:var(--paper)}
+#helpFoot .vrow{display:flex;align-items:center;gap:12px}
+#helpVer{flex:1;color:var(--ink-soft);font-size:12px;font-variant-numeric:tabular-nums}
+#helpUpd{border:1px solid var(--rule-strong);background:var(--paper-2);
+  padding:7px 14px;border-radius:3px;white-space:nowrap}
+#helpUpd:hover:not(:disabled){background:var(--blue-pale);border-color:var(--blue)}
+#helpUpd:disabled{opacity:.5;cursor:default}
+#updMsg{margin-top:8px;font-size:12px;color:var(--ink-soft);min-height:1.2em}
+#updMsg.found{color:var(--blue);font-weight:600}
+
 #drop{position:fixed;inset:0;z-index:80;display:none;background:rgba(248,248,245,.92);
   align-items:center;justify-content:center;font-size:16px;color:var(--blue);border:3px dashed var(--blue)}
 #drop.on{display:flex}
@@ -403,10 +444,11 @@ button{cursor:pointer}
         <button data-a="new">新規プロジェクト</button>
         <button data-a="sample">サンプルを読み込む</button>
         <hr>
+        <button data-a="help">使い方<span class="k">?</span></button>
         <div class="ver" id="verLine"></div>
       </div>
     </div>
-    <input type="file" id="file" accept=".json,application/json" hidden>
+    <input type="file" id="file" accept=".gantt,.json,application/json" hidden>
   </div>
 
   <div id="scroller">
@@ -492,6 +534,76 @@ button{cursor:pointer}
   <button id="updNow">更新する</button>
   <button id="updLater" class="later">あとで</button>
 </div>
+<div id="helpWrap">
+  <div id="help" role="dialog" aria-modal="true" aria-label="使い方">
+    <div id="helpHead">
+      <h2>使い方</h2>
+      <button id="helpClose" title="閉じる（Esc）" aria-label="閉じる">✕</button>
+    </div>
+    <div id="helpBody">
+
+      <h3>タスクと工程</h3>
+      <p>「タスク追加」で行が増えます。タイムラインをダブルクリックすると、その日付から始まる新しいタスクを作れます。</p>
+      <p>バーは掴んで動かせます。左右の端をつまむと期間を伸び縮みさせられます。日付は1日単位で揃います。</p>
+      <p>「工程追加」で枠を作り、タスクをまとめられます。工程を選ぶと下のパネルで、色・サブ工程の追加・並べ替えができます。工程の中にもう一段「サブ工程」を作れます。</p>
+      <p>サブ工程や工程に「スタック」を掛けると、配下のタスクが1行にまとまります。カットごと・話数ごとにたたんでおいて、見たいときだけ広げる使い方ができます。</p>
+      <dl>
+        <dt>⋮⋮ を掴む</dt><dd>行を上下にドラッグして並べ替え。工程をまたいで移動できます</dd>
+        <dt>▼ / ▶ / ▤</dt><dd>開いている / たたんでいる / スタックしている</dd>
+      </dl>
+
+      <h3>マイルストーンとゴール</h3>
+      <p>「マイルストーン追加」で、期間を持たない節目を置けます。絵コンテ上がり、全原上がりといった日付そのものを記録するためのものです。</p>
+      <p>繰り返しを設定すると、毎週・隔週などで菱形が並びます。済んだぶんだけ塗りつぶされます。</p>
+      <p>「ゴール」にすると旗マークに変わり、<b>残り日数と、その内訳（平日・土日・祝日）</b>が出ます。締切の管理に使ってください。</p>
+
+      <h3>ロック</h3>
+      <p>確定した日程を触ってしまわないよう、タスク単位・工程単位・全体の3段階で保護できます。ロック中も名前・担当・進捗・メモは編集できます。日程と並べ替えと削除だけが止まります。</p>
+
+      <h3>表示</h3>
+      <dl>
+        <dt>表示幅</dt><dd>スライダー。タスクを選んでいると、そのタスクを中心に拡大縮小します</dd>
+        <dt>ホイール</dt><dd>チャートの上で回すと拡大縮小。カーソルの下の日付が動きません</dd>
+        <dt>横ホイール</dt><dd>横移動。<kbd>Shift</kbd>＋ホイールでも同じ</dd>
+        <dt>ピンチ</dt><dd>iPad でチャートをつまむと拡大縮小します</dd>
+        <dt>全体</dt><dd>プロジェクト全体が収まる幅に戻します</dd>
+        <dt>境目をドラッグ</dt><dd>左のサイドバーの幅を変えられます。ダブルクリックで既定に戻ります</dd>
+      </dl>
+      <p class="note">今日より前はグレーに沈みます。土日と日本の祝日にも色が付きます（振替休日・国民の休日を含みます）。</p>
+
+      <h3>保存と書き出し</h3>
+      <p>「保存・書き出し」メニューから行います。プロジェクトは <b>.gantt</b> というこのアプリ専用の形式で保存されます。</p>
+      <p>一度保存先を決めると、以降 <kbd>⌘S</kbd> で同じファイルに上書きされます。ツールバーのプロジェクト名の隣に、結び付いているファイル名が出ます。</p>
+      <dl>
+        <dt>PNG</dt><dd>全期間を1枚の画像に</dd>
+        <dt>Excel</dt><dd>チャートの色が付いた .xlsx</dd>
+        <dt>CSV</dt><dd>色なし。どの表計算ソフトでも開けます</dd>
+        <dt>印刷</dt><dd>A4横。期間を区切って複数ページに分けます</dd>
+      </dl>
+      <p class="note">1ページあたりの日数は「表示幅」で決まります。印刷の前にスライダーで調整してください。</p>
+      <p class="note">編集するたびにブラウザ内へ自動保存され、閉じても次回続きから始まります。ただしブラウザの「サイトデータを削除」で消えるので、区切りごとに <kbd>⌘S</kbd> でファイルにも残してください。</p>
+
+      <h3>キーボード</h3>
+      <dl>
+        <dt><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dt><dd>元に戻す / やり直す</dd>
+        <dt><kbd>⌘S</kbd> / <kbd>⌘O</kbd></dt><dd>保存 / 開く</dd>
+        <dt><kbd>⌘P</kbd></dt><dd>印刷</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>選択中を1日ずらす</dd>
+        <dt><kbd>⇧</kbd>＋<kbd>←</kbd> <kbd>→</kbd></dt><dd>終了日だけ伸び縮み</dd>
+        <dt><kbd>Delete</kbd></dt><dd>選択中を削除</dd>
+        <dt><kbd>Esc</kbd></dt><dd>選択を解除</dd>
+      </dl>
+
+    </div>
+    <div id="helpFoot">
+      <div class="vrow">
+        <span id="helpVer"></span>
+        <button id="helpUpd">更新を確認</button>
+      </div>
+      <div id="updMsg"></div>
+    </div>
+  </div>
+</div>
 <div id="tip"></div>
 <div id="toast"></div>
 <div id="gpop" hidden>
@@ -505,7 +617,7 @@ button{cursor:pointer}
 "use strict";
 
 /* ======================= 日付ユーティリティ ======================= */
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.1.0";
 const DAY = 86400000;
 const WD = ["日","月","火","水","木","金","土"];
 const ROW_H = 32, HDR_H = 52;
@@ -1802,6 +1914,11 @@ function toJSON(){
 
 /* 保存ダイアログが使えるか。使えない場合はダウンロードに落とす */
 const CAN_PICK = typeof window.showSaveFilePicker === "function";
+
+/* プロジェクトファイルの形式。中身は JSON だが、Finder で見分けやすいよう専用の拡張子を使う。
+   古い .gantt.json / .json もそのまま開ける */
+const GANTT_EXT = ".gantt";
+const GANTT_ACCEPT = {"application/json": [".gantt", ".json"]};
 let fileHandle = null;          // 上書き保存の対象（プロジェクトファイル）
 
 function setFileLabel(){
@@ -1865,19 +1982,19 @@ async function save(askName){
     if(v === null) return;
     base = safeName(v);
   }
-  const r = await saveBlob(makeBlob, base + ".gantt.json", "ガントチャート プロジェクト",
-                           {"application/json": [".json"]}, "gantt-project");
+  const r = await saveBlob(makeBlob, base + GANTT_EXT, "Gantchart プロジェクト",
+                           GANTT_ACCEPT, "gantt-project");
   if(r === false) return;
   if(r !== true){ fileHandle = r; setFileLabel(); }
   markDirty(false);
-  toast(r === true ? "「" + base + ".gantt.json」を書き出しました"
+  toast(r === true ? "「" + base + GANTT_EXT + "」を書き出しました"
                    : "「" + r.name + "」に保存しました");
 }
 
 function load(text, quiet){
   let d;
   try{ d = JSON.parse(text); }
-  catch(err){ alert("このファイルは読み込めません。JSON の形式が正しくないようです。"); return false; }
+  catch(err){ alert("このファイルは読み込めません。Gantchart のプロジェクトファイル（.gantt）を選んでください。"); return false; }
   const list = Array.isArray(d) ? d : (d.tasks || d.Tasks || []);
   if(!Array.isArray(list)){ alert("タスクのデータが見つかりません。"); return false; }
 
@@ -2679,7 +2796,7 @@ $("bOpen").addEventListener("click", async () => {
   try{
     [h] = await window.showOpenFilePicker({
       id: "gantt-project", multiple: false,
-      types: [{description: "ガントチャート プロジェクト", accept: {"application/json": [".json"]}}]
+      types: [{description: "Gantchart プロジェクト", accept: GANTT_ACCEPT}]
     });
   }catch(err){
     if(err && err.name === "AbortError") return;
@@ -2713,7 +2830,8 @@ menu.addEventListener("click", e => {
   if(!b) return;
   menu.classList.remove("on");
   const a = b.dataset.a;
-  if(a === "undo") undo();
+  if(a === "help") openHelp();
+  else if(a === "undo") undo();
   else if(a === "redo") redo();
   else if(a === "save") save(false);
   else if(a === "saveas") save(true);
@@ -2955,6 +3073,21 @@ $("gDel").addEventListener("click", () => { const g = selectedGroup(); if(g) del
 $("gpop").addEventListener("click", e => e.stopPropagation());
 $("gpopNone").addEventListener("click", () => setGroupColor(null));
 
+/* ---------- 使い方パネル ---------- */
+function openHelp(){
+  $("helpWrap").classList.add("on");
+  $("updMsg").textContent = "";
+  $("updMsg").className = "";
+  $("helpUpd").disabled = false;
+  $("helpUpd").textContent = "更新を確認";
+  $("helpVer").textContent = "Gantchart v" + APP_VERSION +
+    (matchMedia("(display-mode: standalone)").matches ? "（アプリとして実行中）" : "");
+  $("helpClose").focus();
+}
+function closeHelp(){ $("helpWrap").classList.remove("on"); }
+$("helpClose").addEventListener("click", closeHelp);
+$("helpWrap").addEventListener("click", e => { if(e.target === $("helpWrap")) closeHelp(); });
+
 /* キーボード */
 document.addEventListener("keydown", e => {
   const ae = document.activeElement;
@@ -2967,7 +3100,9 @@ document.addEventListener("keydown", e => {
   if((e.metaKey || e.ctrlKey) && e.key === "o"){ e.preventDefault(); $("file").click(); return; }
   if((e.metaKey || e.ctrlKey) && e.key === "p"){ e.preventDefault(); doPrint(); return; }
   if(typing){ if(e.key === "Escape") ae.blur(); return; }
+  if(e.key === "?"){ e.preventDefault(); openHelp(); return; }
   if(e.key === "Escape"){
+    if($("helpWrap").classList.contains("on")){ closeHelp(); return; }
     menu.classList.remove("on"); closeGroupPalette();
     state.selGid = null; select(null); return;
   }
@@ -3007,6 +3142,73 @@ function applyWheelZoom(){
   if(w === state.dayW) return;
   setZoom(w, ms, px);
 }
+
+/* ---------- ピンチで拡大縮小（チャート部分だけ） ---------- */
+/* 拡大のたびに行を描き直すため、指が触れていた要素が DOM から外れる。
+   タッチイベントは外れた要素にも届き続けるので、リスナーはその要素自身に付ける。
+   scroller に付けると2フレーム目以降が届かなくなる。 */
+const pinch = {on: false, base: 0, dist0: 0, ms0: 0, raf: 0, scale: 1, cx: 0,
+               node: null, onMove: null, onEnd: null};
+
+const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+const touchCx   = t => (t[0].clientX + t[1].clientX) / 2;
+
+function pinchApply(){
+  pinch.raf = 0;
+  if(!pinch.on) return;
+  const rect = scroller.getBoundingClientRect();
+  const px = Math.max(pinch.cx - rect.left, LEFT_W);
+  setZoom(pinch.base * pinch.scale, pinch.ms0, px);
+}
+
+function pinchStop(){
+  if(pinch.node && pinch.onMove){
+    pinch.node.removeEventListener("touchmove", pinch.onMove, {passive: false});
+    pinch.node.removeEventListener("touchend", pinch.onEnd);
+    pinch.node.removeEventListener("touchcancel", pinch.onEnd);
+  }
+  pinch.on = false;
+  pinch.node = pinch.onMove = pinch.onEnd = null;
+}
+
+scroller.addEventListener("touchstart", e => {
+  if(pinch.on || e.touches.length < 2) return;
+  const t = [e.touches[0], e.touches[1]];
+  const rect = scroller.getBoundingClientRect();
+  if(touchCx(t) - rect.left < LEFT_W) return;      /* 左のサイドバーの上では何もしない */
+  if(e.cancelable) e.preventDefault();             /* ブラウザの2本指スクロールを始めさせない */
+  if(drag) endDrag();                              /* バーのドラッグ中なら打ち切る */
+  if(typeof rowDrag !== "undefined" && rowDrag) endRowDrag();
+
+  pinch.on = true;
+  pinch.base = state.dayW;
+  pinch.dist0 = touchDist(t) || 1;
+  pinch.scale = 1;
+  pinch.cx = touchCx(t);
+  const px = Math.max(pinch.cx - rect.left, LEFT_W);
+  pinch.ms0 = range.start + (scroller.scrollLeft + px - LEFT_W) / state.dayW * DAY;
+
+  pinch.node = e.target;
+  pinch.onMove = ev => {
+    if(!pinch.on) return;
+    if(ev.touches.length < 2){ pinchStop(); return; }
+    if(ev.cancelable) ev.preventDefault();
+    const u = [ev.touches[0], ev.touches[1]];
+    pinch.scale = touchDist(u) / pinch.dist0;
+    pinch.cx = touchCx(u);
+    if(!pinch.raf) pinch.raf = requestAnimationFrame(pinchApply);
+  };
+  pinch.onEnd = ev => { if(!ev.touches || ev.touches.length < 2) pinchStop(); };
+
+  pinch.node.addEventListener("touchmove", pinch.onMove, {passive: false});
+  pinch.node.addEventListener("touchend", pinch.onEnd);
+  pinch.node.addEventListener("touchcancel", pinch.onEnd);
+}, {passive: false});
+
+/* Safari の2本指ジェスチャーがページ全体を拡大しないように */
+["gesturestart", "gesturechange", "gestureend"].forEach(t => {
+  document.addEventListener(t, e => { if(e.cancelable) e.preventDefault(); }, {passive: false});
+});
 
 /* ドロップ */
 const dropEl = $("drop");
@@ -3057,20 +3259,68 @@ if(restored) toast("前回の続きを復元しました");
 
 /* ======================= PWA ======================= */
 (function(){
-  if(!("serviceWorker" in navigator)) return;
-  if(location.protocol === "file:") return;      // ローカルで直接開いたときは何もしない
+  const btn = $("helpUpd"), msg = $("updMsg");
+  const unsupported = !("serviceWorker" in navigator) || location.protocol === "file:";
 
-  let waiting = null;
+  if(unsupported){
+    /* ローカルのファイルを直接開いたときは更新の仕組みが使えない */
+    btn.disabled = true;
+    btn.title = "このファイルを直接開いているため、更新の確認はできません";
+    return;
+  }
+
+  let waiting = null, registration = null;
   const bar = $("updBar");
-  const show = w => { waiting = w; bar.classList.add("on"); };
 
-  $("updNow").addEventListener("click", () => {
-    if(state.dirty && !confirm("ファイルに保存していない変更があります。更新して再読み込みしますか？")) return;
+  /* 新しい版が用意できた */
+  function found(w){
+    waiting = w;
+    bar.classList.add("on");
+    btn.disabled = false;
+    btn.textContent = "更新して再読み込み";
+    msg.textContent = "新しいバージョンが見つかりました";
+    msg.className = "found";
+  }
+
+  function applyUpdate(){
+    if(state.dirty &&
+       !confirm("ファイルに保存していない変更があります。更新して再読み込みしますか？")) return;
     bar.classList.remove("on");
+    msg.textContent = "更新しています…";
+    msg.className = "";
     if(waiting) waiting.postMessage({type: "SKIP_WAITING"});
     else location.reload();
-  });
+  }
+
+  $("updNow").addEventListener("click", applyUpdate);
   $("updLater").addEventListener("click", () => bar.classList.remove("on"));
+
+  /* 「使い方」最下部のボタン */
+  btn.addEventListener("click", async () => {
+    if(waiting){ applyUpdate(); return; }
+    btn.disabled = true;
+    msg.className = "";
+    msg.textContent = "確認しています…";
+    try{
+      const reg = registration || await navigator.serviceWorker.getRegistration();
+      if(!reg) throw new Error("no registration");
+      await reg.update();
+      /* update() の直後はまだ installing の途中のことがあるので少し待つ */
+      await new Promise(r => setTimeout(r, 1200));
+      if(reg.waiting){ found(reg.waiting); return; }
+      if(reg.installing){
+        msg.textContent = "新しいバージョンを取得しています…";
+        return;                       // 用意できたら updatefound 側が found() を呼ぶ
+      }
+      msg.textContent = "最新版です（v" + APP_VERSION + "）";
+    }catch(err){
+      msg.textContent = navigator.onLine
+        ? "確認できませんでした。しばらくしてからもう一度お試しください"
+        : "オフラインのため確認できません";
+    }finally{
+      if(!waiting){ btn.disabled = false; btn.textContent = "更新を確認"; }
+    }
+  });
 
   let reloading = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
@@ -3080,12 +3330,13 @@ if(restored) toast("前回の続きを復元しました");
   });
 
   navigator.serviceWorker.register("./sw.js").then(reg => {
-    if(reg.waiting && navigator.serviceWorker.controller) show(reg.waiting);
+    registration = reg;
+    if(reg.waiting && navigator.serviceWorker.controller) found(reg.waiting);
     reg.addEventListener("updatefound", () => {
       const w = reg.installing;
       if(!w) return;
       w.addEventListener("statechange", () => {
-        if(w.state === "installed" && navigator.serviceWorker.controller) show(w);
+        if(w.state === "installed" && navigator.serviceWorker.controller) found(w);
       });
     });
     /* 戻ってきたときに更新を見にいく */

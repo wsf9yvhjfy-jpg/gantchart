@@ -1,7 +1,7 @@
 /* Gantchart service worker
    アプリを更新したら VERSION を上げてください。
    古いキャッシュが破棄され、開いている画面に「新しいバージョンがあります」と出ます。 */
-const VERSION = "2.0.1";
+const VERSION = "2.1.0";
 const CACHE = "gantchart-" + VERSION;
 
 const ASSETS = [
